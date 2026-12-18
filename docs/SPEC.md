@@ -153,7 +153,7 @@ newer `touched`.
 
 ## The employees' app (`staff/`)
 
-A second app for the employees, at `/kanibar-manager/staff/`, installed on their phones. Adapted from the Puff&Go
+A second app for the employees, at <https://dror1levy.github.io/kanibar-staff/> (its own repo, a copy of `staff/`: see CLAUDE.md; old `/kanibar-manager/staff/` links redirect there), installed on their phones. Adapted from the Puff&Go
 shop's employees' app (its `web/stock.html` and `cloud/stock/`): the same layout, cards, sheets, bar below, voice
 search, back button and install card; the shop's register, debts, barcodes, store catalog and count were left out.
 The look is "grill and charcoal" (owner, 2026-12-18): a charcoal header with a burger, ember buttons, cream pages.

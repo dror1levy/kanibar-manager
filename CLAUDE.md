@@ -25,6 +25,13 @@ A push to `master` publishes to <https://dror1levy.github.io/kanibar-manager/>.
 
 If a push is refused by a permission check, ask and retry on a yes.
 
+**The employees' app** (`staff/`) is published from its own repo, `dror1levy/kanibar-staff`, at
+<https://dror1levy.github.io/kanibar-staff/>: inside `/kanibar-manager/` Chrome treats it as part of the installed
+admin app and offers no install. The source stays in `staff/` here. After changing it: bump `staff.js?v=` /
+`staff.css?v=` in `staff/index.html`, push here, then copy `staff/` over a clone of `kanibar-staff` (keep its
+`.nojekyll`), commit and push there, and poll `https://dror1levy.github.io/kanibar-staff/?x=RANDOM`. Its server URL is
+written in `staff/staff.js` (`API`), not imported from `config.js`, so the copy stands alone.
+
 ## Test a UI change before pushing
 
 Serve the folder:
