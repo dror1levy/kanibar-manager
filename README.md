@@ -34,7 +34,10 @@ the data is kept.
 | `meat.js` | The meat tab's rules: a POS items report (xlsx, read with no library) turned into kilos of beef, lamb and chicken breast per dish |
 | `config.js` | The Google OAuth client ID and the server function's address (public by design) |
 | `sw.js`, `manifest.webmanifest` | The installed app and the Android share target |
+| `staffadmin.js` | The admin app's card for the employees' app: links, managers, and sending the products |
+| `staff/` | The employees' app (PWA): shifts, shortages, requests and improvement suggestions, tasks |
 | `cloud/` | The server function that downloads invoices from email links |
+| `cloud/staff/` | The employees' app's server (Firestore), with its tests |
 | `docs/SPEC.md` | How it works and how the data is kept |
 
 ## Running it

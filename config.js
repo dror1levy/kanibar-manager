@@ -5,4 +5,6 @@ export const CONFIG = {
   linkFetcher: 'https://fetch-invoice-link-zcxxh5ctda-zf.a.run.app',
   reader: 'https://read-invoice-zcxxh5ctda-zf.a.run.app',
   expectedEmail: 'info.kanibar@gmail.com',
+  // The employees' app's server (cloud/staff/, function "staff").
+  staff: 'https://me-west1-kanibar-invoices.cloudfunctions.net/staff',
 };
