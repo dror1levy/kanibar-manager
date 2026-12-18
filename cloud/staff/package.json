@@ -1,0 +1,12 @@
+{
+  "name": "kanibar-staff",
+  "version": "1.0.0",
+  "description": "The server of Kanibar's employees' app: shifts, tasks, requests and suggestions, shortages",
+  "main": "index.js",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@google-cloud/functions-framework": "3.4.2",
+    "@google-cloud/firestore": "7.10.0"
+  }
+}
