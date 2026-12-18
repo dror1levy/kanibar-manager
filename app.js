@@ -5,7 +5,8 @@
 // Everything is saved as one JSON file in the restaurant's Drive. APP below stays 'kanibar-invoices':
 // it is how the saved data is found in Drive.
 
-import { CONFIG } from './config.js?v=3';
+import { CONFIG } from './config.js?v=4';
+import { staffCard, staffProducts, syncProducts } from './staffadmin.js?v=1';
 import { client as gmailClient, candidates, isEncrypted, mimeType } from './gmail.js?v=3';
 import { PLAT_V, cleanLines, needsPlatRead, platTables, CATS } from './platlines.js?v=1';
 import { readInvoice } from './reader.js?v=14';
@@ -420,6 +421,8 @@ async function afterSignIn() {
   await loadDrive();
   render();
   takeShared().catch((e) => note(e.message));
+  // The employees' app gets the products when they changed (quietly: it is tried again on the next sign-in).
+  syncProducts(ui.token, staffProductList()).catch((e) => console.warn('staff products', e));
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -3677,8 +3680,13 @@ function settings(all) {
           save(); note(v ? 'כתובת רואה החשבון נשמרה.' : 'כתובת רואה החשבון נמחקה.', 'ok');
         } })),
     h('div', { class: 'toolbar' }, h('button', { onclick: learnCategories }, 'למד קטגוריות מחשבוניות שטופלו')),
+    staffCard({ st: (ui.staff ??= {}), token: ui.token && !ui.stale ? ui.token : null, products: staffProductList(all), h, fold, render, note }),
     supplierNames(all),
     agreements());
+}
+/** The products for the employees' app's shortage reports (staffadmin.js): the suppliers' product lines, by the owner's names. */
+function staffProductList(all = view()) {
+  return staffProducts(productLines(supplierList(all).lined.flatMap((s) => s.invs)).lines);
 }
 /** A short name for each supplier, shown everywhere in the app; the legal name stays in the data and the CSV. */
 /**
@@ -3847,7 +3855,7 @@ function supplierNames(all) {
       top.length ? top.map((s) => row(s, true)) : h('p', { class: 'muted small' }, 'אין.')));
 }
 /** A part of the check page that opens and closes; all closed at first, and each stays as you left it. */
-const fold = (key, title, ...body) => h('details', { class: 'card fold' + (['business', 'accountant', 'names', 'terms'].includes(key) ? ' settings' : ''), open: !!ui.open?.[key], ontoggle: (e) => { (ui.open ??= {})[key] = e.target.open; } },
+const fold = (key, title, ...body) => h('details', { class: 'card fold' + (['business', 'accountant', 'staff', 'names', 'terms'].includes(key) ? ' settings' : ''), open: !!ui.open?.[key], ontoggle: (e) => { (ui.open ??= {})[key] = e.target.open; } },
   h('summary', {}, h('h2', {}, title)), ...body);
 const section = (title, hint, items, fn) => fold(title, `${title} (${items.length})`, h('p', { class: 'muted' }, hint),
   items.length ? items.map((i) => { building = () => fn(i).extra; const el = fn(i); building = null; return el; }) : h('p', { class: 'muted' }, 'אין.'));

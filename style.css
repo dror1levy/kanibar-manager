@@ -633,3 +633,9 @@ button.mini.primary { background: var(--accent); border-color: var(--accent); co
 .card.warn-card { border-color: #f1b5ad; }
 .grid select { max-width: 170px; }
 details.card > summary.card-head { cursor: pointer; }
+/* The employees' app card in the settings (staffadmin.js). */
+table.staff { border-collapse: collapse; width: 100%; margin: 8px 0; }
+table.staff td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
+table.staff td:last-child { white-space: nowrap; }
+.staff-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.staff-add label { display: inline-flex; gap: 4px; align-items: center; }

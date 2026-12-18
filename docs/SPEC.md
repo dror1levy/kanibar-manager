@@ -151,6 +151,41 @@ newer `touched`.
   with no prices take each product's price from the invoice that bills them (else the latest).
   The invoice is checked against its notes: by amount, or by units when the notes have no prices.
 
+## The employees' app (`staff/`)
+
+A second app for the employees, at `/kanibar-manager/staff/`, installed on their phones. Adapted from the Puff&Go
+shop's employees' app (its `web/stock.html` and `cloud/stock/`): the same layout, cards, sheets, bar below, voice
+search, back button and install card; the shop's register, debts, barcodes, store catalog and count were left out.
+The look is "grill and charcoal" (owner, 2026-12-18): a charcoal header with a burger, ember buttons, cream pages.
+
+- **Who:** each employee has a personal link (`staff/#k=<key>`), made in the admin app (⚙ settings, "אפליקציית
+  העובדים"): add, copy or send by WhatsApp, turn off, make a manager. A manager also decides on requests and marks
+  shortages ordered / arrived. The owner uses the app through a manager link of their own.
+- **Home:** a product search (typing or the microphone), three quick actions (shortage, request, suggestion), tasks
+  (as the shop's: for everyone, a person or a shift, maybe by a day) with what needs someone now (an empty shift today,
+  open shortages and requests waiting, for a manager), and today's shifts.
+- **Shifts:** a week, Sunday to Saturday, a morning and an evening shift every day (open all week). Several people a
+  shift, each in a role for that shift (מטבח, שירות, שליחויות; a person may be a cook in one shift and a waiter in
+  another) and with their own hours, starting from `USUAL` in `cloud/staff/shifts.js` (10:00–16:00, 16:00–23:30: a
+  guess until the owner gives the restaurant's hours). A double shift puts one person in both shifts of a day. Last
+  week can be copied. Every change is logged.
+- **Stock (shortages):** an employee finds a product by text or by voice (Hebrew speech recognition, the best of what
+  was heard) and reports it running low or out, with a note; something not on the list is reported in free words.
+  One open report a product: a second one updates it. Words used to find a product by a typo or by voice are learned.
+  The products are the admin app's: every product line read from the invoices, by the owner's names
+  (`productAlias`), without "not a product" (`productHidden`), once a name, with their suppliers (`staffProducts`
+  in `staffadmin.js`). The admin app sends them after each sign-in when they changed (and on "שלח עכשיו").
+- **Requests and suggestions:** two tabs. A request is for work tools and other things that are not stock (a
+  whiteboard); a suggestion is how to work better. Only employees write them; everyone sees them, adds notes and
+  "+1". A manager sets the status: request חדשה → אושרה → הגיע, or לא אושרה; suggestion פתוחה → יושמה, or לא מתאים.
+- **Server:** `cloud/staff/` (function `staff`, Firestore in the restaurant's project): `shifts.js`, `requests.js`,
+  `tasks.js`, `stock.js`, pure rules with tests (`deno test --no-check cloud/staff/`). The employee's key is sent as
+  `x-key`; the admin app's calls carry its Google sign-in, accepted only when issued to the app's OAuth client for
+  `OWNER_EMAIL`. Env: `CLIENT_ID`, `OWNER_EMAIL`, `ORIGINS`. No prices, invoices or money are kept there.
+  Nobody is notified by push (there is no native app): the red dots and the home list show what is new.
+- **Trying it locally:** serve the folder and open `/staff/?dev` (`&as=avi`, `&as=rona` for a manager): the server's
+  rules run in the page, kept in `localStorage['staff-dev']`, with a few sample products.
+
 ## Saved data
 
 One JSON file in the restaurant's Drive, in the folder "קניבר - חשבוניות", found by its

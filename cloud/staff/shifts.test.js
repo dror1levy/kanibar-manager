@@ -1,0 +1,98 @@
+// deno test --no-check cloud/staff/shifts.test.js
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { shiftOps, memoryShifts, weekOf, addDays } from './shifts.js';
+
+const noa = { owner: false, name: 'נועה', key: 'k-noa-00000000000000' };
+const avi = { owner: false, name: 'אבי', key: 'k-avi-00000000000000' };
+const owner = { owner: true, name: 'בעלים', key: null };
+const PEOPLE = [{ key: noa.key, name: 'נועה' }, { key: avi.key, name: 'אבי' }, { key: 'owner', name: 'בעלים' }];
+const TODAY = '2026-12-17'; // Thursday
+const setup = (saved = {}, people = PEOPLE) => ({ saved, ops: shiftOps(memoryShifts(saved, people), () => ({ date: TODAY, minutes: 600 })) });
+const slot = (r, day, s) => r.shifts.days[day].slots[s].staff;
+
+test('a week: seven days open, the usual hours offered, today marked', async () => {
+  const { ops } = setup();
+  const r = await ops.shifts(noa);
+  assert.equal(r.shifts.week, '2026-12-13');
+  assert.equal(r.shifts.title, '13.12–19.12');
+  assert.equal(r.shifts.days.length, 7);
+  assert.equal(r.shifts.days[4].today, true);
+  assert.deepEqual(r.shifts.days[6].slots.evening.usual, { from: '16:00', to: '23:30' });
+  assert.equal(r.shifts.empty, true);
+  assert.deepEqual(r.shifts.roles.map((x) => x.text), ['מטבח', 'שירות', 'שליחויות']);
+  assert.equal(r.news, null);
+});
+
+test('several people in a shift, each in a role and with their own hours', async () => {
+  const { ops } = setup();
+  await ops.shiftPut(noa, { day: 1, slot: 'evening', person: noa.key, role: 'service' });
+  const r = await ops.shiftPut(noa, { day: 1, slot: 'evening', person: avi.key, role: 'kitchen', from: '17:00', to: '00:30' });
+  assert.deepEqual(slot(r, 1, 'evening').map((p) => [p.name, p.roleText, p.from, p.to, p.mine]),
+    [['אבי', 'מטבח', '17:00', '00:30', false], ['נועה', 'שירות', '16:00', '23:30', true]]);
+  assert.deepEqual(r.shifts.log.map((x) => x.text), ['ערב שני: שיבוץ: אבי (מטבח, 17:00–00:30)', 'ערב שני: שיבוץ: נועה (שירות, 16:00–23:30)']);
+});
+
+test('a person changes role, hours or note in a shift; one role a shift', async () => {
+  const { ops } = setup();
+  await ops.shiftPut(noa, { day: 2, slot: 'morning', person: avi.key, role: 'kitchen' });
+  let r = await ops.shiftPut(owner, { day: 2, slot: 'morning', person: avi.key, role: 'service', to: '15:00', note: 'מחליף את רון' });
+  assert.deepEqual(slot(r, 2, 'morning').map((p) => [p.role, p.from, p.to, p.note]), [['service', '10:00', '15:00', 'מחליף את רון']]);
+  assert.equal(r.shifts.log[0].text, 'בוקר שלישי: אבי: תפקיד: שירות; שעות: 10:00–15:00; הערה: מחליף את רון');
+  // Nothing new: nothing written.
+  r = await ops.shiftPut(owner, { day: 2, slot: 'morning', person: avi.key });
+  assert.equal(r.shifts.log.length, 2);
+  // The same person a cook in another shift.
+  r = await ops.shiftPut(noa, { day: 3, slot: 'morning', person: avi.key, role: 'kitchen' });
+  assert.equal(slot(r, 3, 'morning')[0].role, 'kitchen');
+});
+
+test('what is refused', async () => {
+  const { ops } = setup();
+  await assert.rejects(ops.shiftPut(noa, { day: 7, slot: 'morning', person: noa.key, role: 'kitchen' }), /bad shift/);
+  await assert.rejects(ops.shiftPut(noa, { day: 1, slot: 'night', person: noa.key, role: 'kitchen' }), /bad shift/);
+  await assert.rejects(ops.shiftPut(noa, { day: 1, slot: 'morning', person: noa.key, role: 'chef' }), /bad role/);
+  await assert.rejects(ops.shiftPut(noa, { day: 1, slot: 'morning', person: 'nobody', role: 'kitchen' }), /unknown person/);
+  await assert.rejects(ops.shiftPut(noa, { day: 1, slot: 'morning', person: noa.key, role: 'kitchen', from: '25:00' }), /bad time/);
+  await assert.rejects(ops.shiftPut(noa, { day: 1, slot: 'morning', person: noa.key, role: 'kitchen', from: '14:00', to: '12:00' }), /bad hours/);
+  await assert.rejects(ops.shifts(noa, { week: '2028-01-01' }), /bad week/);
+});
+
+test('taken out of a shift; an empty shift is not kept', async () => {
+  const { ops, saved } = setup();
+  await ops.shiftPut(noa, { day: 0, slot: 'morning', person: noa.key, role: 'service' });
+  const r = await ops.shiftOff(avi, { day: 0, slot: 'morning', person: noa.key });
+  assert.deepEqual(slot(r, 0, 'morning'), []);
+  assert.equal(r.shifts.log[0].text, 'בוקר ראשון: הסרה: נועה');
+  assert.deepEqual(saved['2026-12-13'].cells, {});
+  await ops.shiftOff(avi, { day: 0, slot: 'morning', person: noa.key });
+  assert.equal(saved['2026-12-13'].log.length, 2);
+});
+
+test('a double shift: morning and evening of one day, and off both', async () => {
+  const { ops } = setup();
+  await ops.shiftPut(noa, { day: 5, slot: 'evening', person: noa.key, role: 'service', from: '18:00' });
+  let r = await ops.shiftDouble(noa, { day: 5, person: noa.key, role: 'kitchen' });
+  assert.deepEqual(slot(r, 5, 'morning').map((p) => [p.role, p.from, p.to]), [['kitchen', '10:00', '16:00']]);
+  // Her own hours in the evening are kept; the role is the double shift's.
+  assert.deepEqual(slot(r, 5, 'evening').map((p) => [p.role, p.from, p.to]), [['kitchen', '18:00', '23:30']]);
+  assert.equal(r.shifts.log[0].text, 'משמרת כפולה שישי: שיבוץ: נועה (מטבח)');
+  r = await ops.shiftDouble(avi, { day: 5, person: noa.key, off: true });
+  assert.equal(slot(r, 5, 'morning').length + slot(r, 5, 'evening').length, 0);
+  assert.equal(r.shifts.log[0].text, 'משמרת כפולה שישי: הסרה: נועה');
+});
+
+test('last week copied, without one who left; the red dot is others\' changes', async () => {
+  const { ops, saved } = setup();
+  const last = addDays(weekOf(TODAY), -7);
+  await ops.shiftPut(noa, { week: last, day: 1, slot: 'morning', person: noa.key, role: 'service' });
+  await ops.shiftPut(noa, { week: last, day: 1, slot: 'evening', person: avi.key, role: 'kitchen' });
+  await assert.rejects(ops.shiftCopy(noa, { week: addDays(TODAY, 14) }), /nothing to copy/);
+  const { ops: later } = setup(saved, PEOPLE.filter((p) => p.key !== avi.key));
+  const r = await later.shiftCopy(noa, {});
+  assert.deepEqual(slot(r, 1, 'morning').map((p) => p.name), ['נועה']);
+  assert.deepEqual(slot(r, 1, 'evening'), []);
+  assert.equal(r.shifts.log[0].text, 'הסידור הועתק משבוע 6.12–12.12');
+  assert.equal(r.news, null);
+  assert.equal((await later.shifts(avi)).news.week, '2026-12-13');
+});
