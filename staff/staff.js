@@ -2,9 +2,13 @@
 // Adapted from the Puff&Go shop's employees' app (web/stock.html there): the same layout, cards, sheets, bar below,
 // voice search, back button and install card; its register, debts, barcodes, store catalog and count are left out.
 // The rules live on the server (cloud/staff/); here only what to show.
-import { CONFIG } from '../config.js';
-
-const API = CONFIG.staff;
+// Published on its own at https://dror1levy.github.io/kanibar-staff/ (a copy of this folder, see CLAUDE.md), apart
+// from the admin app: inside /kanibar-manager/ Chrome takes it for part of the installed admin app and offers no
+// install. Old links into /kanibar-manager/staff/ are sent on there, with their key.
+if (location.hostname.endsWith('github.io') && location.pathname.startsWith('/kanibar-manager/')) {
+  location.replace('https://dror1levy.github.io/kanibar-staff/' + location.hash);
+}
+const API = 'https://me-west1-kanibar-invoices.cloudfunctions.net/staff'; // = CONFIG.staff in ../config.js
 const app = document.getElementById('app');
 
 // The personal key: from the link (#k=…), remembered for the home-screen icon, and taken out of the address bar.

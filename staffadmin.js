@@ -3,7 +3,9 @@
 // server (cloud/staff/) with the owner's Google sign-in.
 import { CONFIG } from './config.js?v=4';
 
-const STAFF_URL = new URL('staff/', location.href.replace(/[?#].*$/, '')).href;
+// Its own site (see staff/staff.js); a local copy of the admin app links to the local copy of staff/.
+const STAFF_URL = ['localhost', '127.0.0.1'].includes(location.hostname) ? new URL('staff/', location.href.replace(/[?#].*$/, '')).href
+  : 'https://dror1levy.github.io/kanibar-staff/';
 const SENT = 'kanibar-staff-catalog';
 
 async function call(token, op, body = {}) {

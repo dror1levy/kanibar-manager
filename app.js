@@ -6,7 +6,7 @@
 // it is how the saved data is found in Drive.
 
 import { CONFIG } from './config.js?v=4';
-import { staffCard, staffProducts, syncProducts } from './staffadmin.js?v=1';
+import { staffCard, staffProducts, syncProducts } from './staffadmin.js?v=2';
 import { client as gmailClient, candidates, isEncrypted, mimeType } from './gmail.js?v=3';
 import { PLAT_V, cleanLines, needsPlatRead, platTables, CATS } from './platlines.js?v=1';
 import { readInvoice } from './reader.js?v=14';

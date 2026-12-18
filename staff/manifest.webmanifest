@@ -1,7 +1,7 @@
 {
-  "id": "/kanibar-manager/staff/",
+  "id": "/kanibar-staff/",
   "name": "קניבר · עובדים",
-  "short_name": "קניבר",
+  "short_name": "קניבר עובדים",
   "description": "אפליקציית העובדים של קניבר: משמרות, חוסרים במלאי, בקשות והצעות לשיפור",
   "lang": "he",
   "dir": "rtl",
