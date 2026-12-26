@@ -820,10 +820,12 @@ table.staff td:last-child { white-space: nowrap; }
 .po-tools .on { background: var(--accent); color: #fff; }
 .po-group { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 4px 4px 0; }
 .po-group h3 { margin: 0; font-size: 16px; }
-.po-group h3 span { font-weight: 400; color: var(--muted); }
+.po-group { gap: 8px; }
+.po-group > :last-child:not(h3) { flex: none; white-space: nowrap; }
+.po-group h3 span { display: inline-block; white-space: nowrap; font-weight: 400; color: var(--muted); }
 .po-group .link { min-height: 44px; }
 .po-rows { background: var(--card); border-radius: 14px; overflow: hidden; }
-.po-row { display: flex; align-items: stretch; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.po-row { position: relative; background: var(--card); touch-action: pan-y; transition: transform .15s; display: flex; align-items: stretch; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .po-tick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 6px 14px; padding-inline-end: 4px; border: 0; border-radius: 0; background: none; text-align: start; overflow-wrap: anywhere; }
 .po-tick:disabled { opacity: 1; }
 .po-tick > b { flex: none; max-width: 40%; }
@@ -852,7 +854,22 @@ table.staff td:last-child { white-space: nowrap; }
 .po-panel .po-tiles { max-width: 760px; margin: 0 auto; }
 .po-ghost { position: fixed; top: 0; left: 0; z-index: 61; pointer-events: none; max-width: 70vw; background: var(--accent); color: #fff; border-radius: 12px; padding: 10px 16px; font-weight: 700; box-shadow: 0 6px 18px #0005; }
 .po-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
-.po-row + .po-row { border-top: 1px solid #efece5; }
+.po-row.sliding { transition: none; }
+.po-swipe { position: relative; overflow: hidden; background: #b9b4a8; color: var(--accent); }
+.po-swipe:has(.far) { background: var(--warn); color: #fff; }
+.po-swipe > span { position: absolute; top: 0; bottom: 0; inset-inline-start: 18px; display: grid; place-items: center; font-weight: 700; visibility: hidden; }
+.po-swipe > span + span { inset-inline: auto 18px; }
+.po-swipe:has(.sliding) > span { visibility: visible; }
+.po-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; background: #fdecea; overflow-wrap: anywhere; }
+.po-ask span { flex: 1 1 140px; font-weight: 600; }
+.po-ask button { min-height: 44px; }
+.po-ask .po-yes { background: var(--warn); border-color: var(--warn); color: #fff; font-weight: 700; }
+.po-off { margin-top: 12px; padding: 0 6px; }
+.po-off summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--muted); }
+.po-off div { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.po-off div span { text-decoration: line-through; color: var(--muted); }
+.po-off .link { min-height: 44px; }
+.po-swipe + .po-swipe, .po-ask + .po-swipe, .po-swipe + .po-ask { border-top: 1px solid #efece5; }
 .po-check { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid #8b877e; border-radius: 7px; color: #fff; font-size: 14px; line-height: 1; }
 .po-name { flex: 1; min-width: 0; font-weight: 500; }
 .po-name small { display: block; font-size: 13.5px; font-weight: 400; color: var(--muted); }

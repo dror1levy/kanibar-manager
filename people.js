@@ -4,7 +4,7 @@
 import { fmtDate, h, uid } from './dom.js';
 import { inAndroidApp, WA_NOW, WA_SCREEN } from './importer.js';
 import { freshOrder, orderBoard } from './orderpage.js';
-import { orderOf } from './orders.js';
+import { orderOf, without } from './orders.js';
 import { byDue, chatFile, dropSummary, freshSummaries, loadGroups, loadSummaries, notesOf, running, sendPeople, sideOf, waiting, waPhone, watchRun } from './peoplesync.js';
 import { data, note, render, ui } from './state.js';
 import { save } from './store.js';
@@ -134,14 +134,16 @@ const details = (id, p, i, side, closed) => [
 const mover = (id, i, side) => h('div', { class: 'pn-move' }, h('span', { class: 'muted small' }, 'העברה אל:'), Object.entries(SIDES).filter(([k]) => k !== side).map(([k, label]) =>
   h('button', { onclick: () => { ui.pnOpen?.delete(i.id); change(id, (now) => { now.moved = { ...now.moved, [i.id]: k }; }); } }, label)));
 
-const ticked = (p, i) => { const o = orderOf(i), t = p.ticks?.[i.id] ?? {}; return p.done?.[i.id] || i.closed ? o.count : o.groups.reduce((n, g) => n + g.rows.filter((r) => t[r.key]).length, 0); };
+/** An order as it stands, without what the owner took off it. */
+const orderNow = (p, i) => without(orderOf(i), p.removed?.[i.id]);
+const ticked = (p, i) => { const o = orderNow(p, i), t = p.ticks?.[i.id] ?? {}; return p.done?.[i.id] || i.closed ? o.count : o.groups.reduce((n, g) => n + g.rows.filter((r) => t[r.key]).length, 0); };
 const sender = (p, i) => (i.from?.length ? `${i.from[0].who}, ${sentShort(i.from[0].at)}` : [p.name, i.date ? short(i.date) : null].filter(Boolean).join(', '));
 const sentShort = (ms) => (new Date(ms).toLocaleDateString('sv') === today() ? 'היום ב-' + new Date(ms).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : when(ms));
-const progress = (n, of) => h('span', { class: 'po-bar' }, h('span', { style: `width:${Math.round((100 * n) / of)}%` }));
+const progress = (n, of) => h('span', { class: 'po-bar' }, h('span', { style: `width:${of ? Math.round((100 * n) / of) : 100}%` }));
 
 /** An order among the notes: what it is, and how much of it was ordered. */
 function orderCard(id, p, i) {
-  const o = orderOf(i), n = ticked(p, i);
+  const o = orderNow(p, i), n = ticked(p, i);
   return h('button', { class: 'po-card' + (n === o.count ? ' done' : ''), onclick: () => { ui.person = id; ui.personOrder = i.id; freshOrder(); render(); scrollTo(0, 0); } },
     h('span', { class: 'po-top' }, h('b', {}, o.title), h('b', {}, `${n}/${o.count}`)),
     h('span', {}, `${sender(p, i)}. ` + (n === o.count ? 'הכול סומן' : `נשארו ${o.count - n} מוצרים`)), progress(n, o.count));
@@ -149,7 +151,7 @@ function orderCard(id, p, i) {
 
 /** An order on a page of its own (orderpage.js): what surrounds the products, and ticking them. */
 function orderPage(id, p, i) {
-  const o = orderOf(i), done = !!p.done?.[i.id], closed = done || !!i.closed, t = p.ticks?.[i.id] ?? {};
+  const o = orderNow(p, i), done = !!p.done?.[i.id], closed = done || !!i.closed, t = p.ticks?.[i.id] ?? {};
   const n = ticked(p, i), left = o.count - n, src = (ui.pnOpen ??= new Set());
   // Open from the start when the division is a guess, to compare with.
   const shown = src.has(i.id) !== o.doubt;
@@ -161,7 +163,16 @@ function orderPage(id, p, i) {
     now.done = { ...now.done };
     if (all.every((r) => was[r.key])) now.done[i.id] ??= Date.now(); else delete now.done[i.id];
   }); };
-  return orderBoard({ o, mark, on: (r) => closed || !!t[r.key], closed: !!i.closed,
+  // Taking a product off a list, or back. What is left may then be all ticked.
+  const remove = (r, yes) => change(id, (now) => {
+    const gone = { ...now.removed?.[i.id] };
+    if (yes) gone[r.key] = 1; else delete gone[r.key];
+    now.removed = { ...now.removed, [i.id]: gone };
+    const rows = without(orderOf(i), gone).groups.flatMap((g) => g.rows), t = now.ticks?.[i.id] ?? {};
+    now.done = { ...now.done };
+    if (rows.every((x) => t[x.key])) now.done[i.id] ??= Date.now(); else if (!yes) delete now.done[i.id];
+  });
+  return orderBoard({ o, mark, remove, on: (r) => closed || !!t[r.key], closed: !!i.closed,
     head: h('div', { class: 'po-head' },
       h('div', { class: 'po-line' }, h('button', { class: 'po-back', 'aria-label': 'חזרה', onclick: () => history.back() }, '→'),
         h('div', {}, h('h2', {}, o.title), h('div', {}, sender(p, i))), h('b', { class: 'po-count' }, `${n}/${o.count}`)), progress(n, o.count)),
@@ -169,7 +180,7 @@ function orderPage(id, p, i) {
       i.closed ? h('span', { class: 'muted small' }, 'נסגר לפי הצ\'אט') : left ? h('button', { class: 'link', onclick: () => change(id, (now) => { now.done = { ...now.done, [i.id]: Date.now() }; }) }, 'סגירת הרשימה') : null],
     below: [o.doubt ? h('p', { class: 'po-doubt' }, 'החלוקה למוצרים ולקבוצות היא ניחוש. כדאי להשוות להודעה המקורית לפני ששולחים.') : null,
       shown ? h('div', { class: 'card' }, details(id, p, i, sideOf(p, i), closed)) : null],
-    gone: h('p', { class: 'po-said center', role: 'status' }, 'הכול סומן. הרשימה נמצאת עכשיו ב"טופל" בדף של ', p.name, '.') });
+    gone: h('p', { class: 'po-said center', role: 'status' }, o.count ? 'הכול סומן. ' : 'לא נשארו מוצרים. ', 'הרשימה נמצאת עכשיו ב"טופל" בדף של ', p.name, '.') });
 }
 
 /** A message as it was written. */

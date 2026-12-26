@@ -13,10 +13,10 @@ const PLACE = ['tab', 'platform', 'ptab', 'supplier', 'supProduct', 'meatReport'
 const PLACE_KEEP = ['f', 'search', 'showAll', 'hiddenSuppliers', 'supPick', 'supMeasure', 'supSel'];
 const pickUi = (keys) => Object.fromEntries(keys.map((k) => [k, ui[k] ?? null]));
 /** A choice or a form over an order (orderpage.js). */
-const overOrder = () => ui.tab === 'people' && !!ui.personOrder && !!(ui.placeForm || ui.orderMove || ui.orderSend);
+const overOrder = () => ui.tab === 'people' && !!ui.personOrder && !!(ui.placeForm || ui.orderMove || ui.orderSend || ui.orderDrop);
 const layers = () => [ui.psheet, ui.viewer, ui.viewer?.big, ui.compare, ui.dialog, overOrder()].filter(Boolean).length;
 function closeTop() {
-  if (overOrder()) ui.placeForm = ui.orderMove = ui.orderSend = null;
+  if (overOrder()) ui.placeForm = ui.orderMove = ui.orderSend = ui.orderDrop = null;
   else if (ui.dialog) ui.dialog = null;
   else if (ui.compare) closeCompare();
   else if (ui.viewer?.big) ui.viewer.big = false;
