@@ -76,6 +76,6 @@ class PeopleTest {
     @Test fun thePromptFileIsWhole() {
         val f = listOf(File("../../people.json"), File("../people.json"), File("people.json")).first { it.exists() }
         val ask = Ask.people(f.readText())
-        assertTrue(ask.models.isNotEmpty()); assertTrue("new_items" in ask.schema.getJSONObject("properties").keySet()); assertTrue("closed" in ask.prompt)
+        assertTrue(ask.models.isNotEmpty()); assertTrue(ask.schema.getJSONObject("properties").has("new_items")); assertTrue("closed" in ask.prompt)
     }
 }
