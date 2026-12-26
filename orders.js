@@ -10,6 +10,8 @@ const HELLO = /^(היי|הי|שלום|בוקר טוב|ערב טוב|צהריים
 const ORDER = /^(להזמין|להביא|לקנות|לרכוש|צריך|חסר|חסרים|הזמנה|הזמנת|רשימת|מוצרים)(?=[\s:]|$)/;
 const NAMES = /^(חסר|חסרים|הזמנה|הזמנת|רשימת|רשימה|מוצרים)(?=\s|$)/;
 const BULLET = /^[-–•●▪*·✓☐]\s+/;
+/** Without the characters that cannot be seen: WhatsApp puts some before a word, and the same product must have one name. */
+const seen = (text) => String(text ?? '').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]/g, '');
 const isWord = (l) => l.length <= 30 && !/\d/.test(l) && !/\s[-–]|[-–]\s/.test(l);
 const bare = (l) => l.replace(/^[-–•●▪*·✓☐]+\s+/, '').replace(/^\d+[.)]\s+/, '').trim();
 
@@ -22,7 +24,7 @@ function product(line, group) {
 
 /** A message written one product to a line, some of the lines headings: {title, list, guess}, or null when it is not such a list. */
 export function readLines(text) {
-  const lines = String(text ?? '').split('\n').map((l) => l.trim());
+  const lines = seen(text).split('\n').map((l) => l.trim());
   const full = lines.filter((l) => l && !HELLO.test(l));
   if (full.length < 4 || full.filter((l) => l.length > 60).length > full.length / 4) return null;
   const marked = (l) => /:$/.test(l) || /^([*_]).+\1:?$/.test(l);
@@ -58,7 +60,7 @@ export function readLines(text) {
 
 /** A note that holds the products in one sentence: "להזמין קמח, אורז 3, ...". */
 export function readSentence(text) {
-  const t = String(text ?? '').trim();
+  const t = seen(text).trim();
   if (!ORDER.test(t)) return null;
   const cut = t.indexOf(':'), title = cut > 0 && cut < 60 ? t.slice(0, cut) : '';
   const rest = title ? t.slice(cut + 1) : t.replace(/^(להזמין|להביא|לקנות|לרכוש|צריך|חסרים|חסר|הזמנת|הזמנה)\s+/, '');
@@ -86,15 +88,25 @@ function work(i) {
   const { title } = got;
   // An amount that came in another message is only in the note's own words.
   const told = got === lines ? readSentence(i.text)?.list ?? [] : [];
-  const list = got.list.map((x) => (x.amount ? x : { ...x, amount: told.find((y) => y.name === x.name)?.amount ?? '' }));
-  const groups = new Map(), seen = new Map();
+  const list = got.list.map((x) => ({ ...x, name: seen(x.name).trim(), group: seen(x.group).trim() })).map((x) => {
+    const amount = x.amount || told.find((y) => y.name === x.name)?.amount || '';
+    return { ...x, amount: !x.amount && x.note?.includes(amount) ? '' : amount };
+  });
+  const groups = new Map(), times = new Map();
   for (const x of list) {
-    const n = (seen.get(x.name) ?? 0) + 1, g = x.group || '';
-    seen.set(x.name, n);
+    const n = (times.get(x.name) ?? 0) + 1, g = x.group || '';
+    times.set(x.name, n);
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push({ key: n > 1 ? `${x.name}#${n}` : x.name, name: x.name, amount: x.amount ?? '', note: x.note ?? '' });
   }
   return { doubt: !!got.guess, title: title || (i.list || i.text.length <= 50 ? i.text : 'רשימת מוצרים'), count: list.length, groups: [...groups].map(([name, rows]) => ({ name, rows })) };
+}
+
+/** The order without the products taken off it (`gone`: key -> 1), and those that were: {...order, count, groups, off}. */
+export function without(order, gone) {
+  if (!gone || !Object.keys(gone).length) return { ...order, off: [] };
+  const groups = order.groups.map((g) => ({ ...g, rows: g.rows.filter((r) => !gone[r.key]) })).filter((g) => g.rows.length);
+  return { ...order, groups, count: groups.reduce((n, g) => n + g.rows.length, 0), off: order.groups.flatMap((g) => g.rows).filter((r) => gone[r.key]) };
 }
 
 /** The lines of an order as text for a message, those that `take` lets through; with headings when there is more than one. */
