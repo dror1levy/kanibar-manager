@@ -830,6 +830,7 @@ table.staff td:last-child { white-space: nowrap; }
 .po-tick:disabled { opacity: 1; }
 .po-tick > b { flex: none; max-width: 40%; }
 .po-grip { flex: none; display: grid; place-items: center; width: 46px; padding: 0; border: 0; background: none; touch-action: none; cursor: grab; }
+.po-edit { flex: none; width: 40px; padding: 0; border: 0; background: none; color: #6f6b63; font-size: 17px; }
 .po-grip span { width: 14px; height: 20px; background: radial-gradient(circle, #8b877e 1.8px, transparent 2.2px) 0 0 / 7px 7px; }
 .po-row.picked { background: var(--accent-soft); }
 .po-check.round { border-radius: 50%; }
@@ -864,6 +865,10 @@ table.staff td:last-child { white-space: nowrap; }
 .po-ask span { flex: 1 1 140px; font-weight: 600; }
 .po-ask button { min-height: 44px; }
 .po-ask .po-yes { background: var(--warn); border-color: var(--warn); color: #fff; font-weight: 700; }
+.po-rename { background: var(--accent-soft); }
+.po-rename input { flex: 1 1 100%; min-width: 0; min-height: 44px; font-size: 16px; }
+.po-rename .primary { flex: 1; }
+.po-rename small { flex: 1 1 100%; color: var(--muted); }
 .po-off { margin-top: 12px; padding: 0 6px; }
 .po-off summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--muted); }
 .po-off div { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }

@@ -1,6 +1,6 @@
 // The ways people write a list of products, with invented products: deno test --allow-read tests/
 // A way of writing that came out wrong on real data joins here, its shape kept and its words replaced.
-import { orderOf, orderText, placeOf, readLines, readSentence, without } from '../orders.js';
+import { named, orderOf, orderText, placeOf, readLines, readSentence, without } from '../orders.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 /** heading -> how many products are under it */
@@ -71,4 +71,11 @@ Deno.test('a product taken off the list is out of the counts and the words', () 
 Deno.test('characters that cannot be seen do not make another product, and an amount is not said twice', () => {
   const o = orderOf({ type: 'open', text: 'להזמין אננס קרטון, חסה, מלח, סודה', from: [{ text: 'חסרים\n* \u2060אננס – קרטון גדול\n* \u200fחסה\n* מלח\n* סודה' }] });
   same(o.groups[0].rows.slice(0, 2).map((r) => [r.key, r.amount, r.note]), [['אננס', '', 'קרטון גדול'], ['חסה', '', '']]);
+});
+Deno.test('a product with another name keeps its key, and is sent by the new one', () => {
+  const o = orderOf({ type: 'open', text: 'להזמין חסה, לימון 2, מלח', from: [] }), now = named(o, { לימון: 'לימון פרסי', חסה: '' });
+  same(now.groups[0].rows.map((r) => [r.key, r.name, r.was ?? '']), [['חסה', 'חסה', ''], ['לימון', 'לימון פרסי', 'לימון'], ['מלח', 'מלח', '']]);
+  same(orderText(now), 'חסה\nלימון פרסי 2\nמלח');
+  same(without(now, { לימון: 1 }).off.map((r) => r.name), ['לימון פרסי']);
+  same(o.groups[0].rows[1].name, 'לימון');
 });
