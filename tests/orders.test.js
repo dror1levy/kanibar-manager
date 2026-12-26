@@ -79,3 +79,9 @@ Deno.test('a product with another name keeps its key, and is sent by the new one
   same(without(now, { לימון: 1 }).off.map((r) => r.name), ['לימון פרסי']);
   same(o.groups[0].rows[1].name, 'לימון');
 });
+Deno.test('a product put somewhere goes there next time, also written a little differently', () => {
+  const places = [{ id: 'a', name: 'ראשון', sells: '' }, { id: 'b', name: 'שני', sells: 'גבינות' }], kept = { 'עגבניות שרי': 'a', 'גבינה צהובה': 'a', 'סודה': '', 'כוס גדולה': 'a', 'כוסות גדולות': 'b' };
+  const at = (name) => placeOf(name, '', places, kept, name);
+  same(['עגבניות שרי', 'עגבנייה שרי', 'שרי עגבניות', 'גבינות צהובות'].map(at), ['a', 'a', 'a', 'a']);
+  same(['עגבניות', 'עגבניות שרי צהובות', 'גבינה לבנה', 'סודה', 'כוסות גדולה'].map(at), [null, null, 'b', null, null]);
+});
