@@ -2,8 +2,8 @@
 // what mattered in their WhatsApp chat, and the owner's own notes. The summaries are made on the phone; see peoplesync.js.
 
 import { fmtDate, h, uid } from './dom.js';
-import { inAndroidApp, WA_SCREEN } from './importer.js';
-import { dropSummary, freshSummaries, loadGroups, loadSummaries, notesOf, sendPeople, waPhone } from './peoplesync.js';
+import { inAndroidApp, WA_NOW, WA_SCREEN } from './importer.js';
+import { dropSummary, freshSummaries, loadGroups, loadSummaries, notesOf, running, sendPeople, waiting, waPhone, watchRun } from './peoplesync.js';
 import { data, note, render, ui } from './state.js';
 import { save } from './store.js';
 import { supplierOptions } from './widgets.js';
@@ -33,10 +33,10 @@ function overview() {
       kinds.length > 1 ? h('div', { class: 'sub-tabs' }, [[null, 'כולם'], ...kinds.map((k) => [k, GROUPS[k]])].map(([k, label]) =>
         h('button', { class: (kinds.includes(ui.personKind) ? ui.personKind : null) === k ? 'on' : '', onclick: () => { ui.personKind = k; render(); } }, label))) : null,
       h('button', { class: 'primary', onclick: () => { ui.personForm = { kind: 'employee', name: '', phones: [], groups: [], groupNames: {}, supplier: '' }; openForm(); } }, '＋ הוספת אדם'),
-      all.length ? refresh() : null),
+      all.length ? (inAndroidApp() ? readNow() : refresh()) : null),
+    all.length ? runLine() : null,
     ui.people?.error ? h('div', { class: 'msg error' }, h('span', { class: 'msg-text' }, 'הסיכומים לא נטענו: ' + ui.people.error)) : null,
     !all.length ? h('div', { class: 'card center' }, h('p', {}, 'כאן תהיה כרטיסייה לכל מי שקשור למסעדה, עם סיכום של מה שחשוב בוואטסאפ.'), h('p', { class: 'muted' }, 'מוסיפים אדם עם מספר הטלפון שלו, ובכל בוקר הטלפון מסכם את ההודעות החדשות.')) : null,
-    all.length && !Object.keys(ui.people?.by ?? {}).length && ui.people?.at && !ui.people.error ? setup() : null,
     open.length ? h('div', { class: 'card' }, h('h2', {}, `פתוח עכשיו (${open.length})`), h('ul', { class: 'pnotes' }, open.map((x) => noteRow(x.id, x.p, x.i, true)))) : null,
     h('div', { class: 'people-grid' }, shown.map(([id, p]) => {
       const s = summaryOf(id), n = notesOf(p, s).open.length;
@@ -48,9 +48,30 @@ function overview() {
 }
 const hasChat = (p) => !!(p.phones?.length || p.groups?.length);
 const refresh = () => h('button', { class: 'link', disabled: !!ui.people?.loading || !ui.token, onclick: () => { loadSummaries().then(render); render(); } }, ui.people?.loading ? 'טוען סיכומים...' : '⟳ רענון סיכומים');
-/** Nothing came from the phone yet: what turns it on. */
-const setup = () => h('div', { class: 'card elsewhere' }, h('div', {}, 'עוד לא הגיע סיכום מהטלפון. באפליקציית קניבר בטלפון, במסך הוואטסאפ, מפעילים את "סיכומי צ\'אטים" ולוחצים "הרץ עכשיו".'),
-  inAndroidApp() ? h('a', { class: 'link wa-button-text', href: WA_SCREEN }, 'פתיחת מסך הוואטסאפ') : null);
+/** In the Android app: one press reads the chats on the phone and brings the summaries. Elsewhere only the phone can read them. */
+const readNow = () => {
+  const busy = running() || (waiting() && !late());
+  return h('a', { class: 'primary read-now' + (busy ? ' off' : ''), href: busy ? null : WA_NOW, 'aria-disabled': busy ? 'true' : null, onclick: () => {
+    if (busy) return;
+    ui.waAsked = Date.now(); watchRun();
+    setTimeout(render, 300); setTimeout(() => ui.tab === 'people' && !ui.personForm && render(), LATE + 1000);
+  } }, busy ? 'קורא הודעות...' : 'קריאת הודעות עכשיו');
+};
+const LATE = 90000;
+const late = () => waiting() && Date.now() - ui.waAsked > LATE;
+/** What the phone is doing, or up to when the summaries are true. */
+function runLine() {
+  const r = ui.waRun, app = inAndroidApp();
+  const say = (...x) => h('p', { class: 'muted small run-line', role: 'status' }, ...x);
+  if (late()) return say('הטלפון עוד לא התחיל לקרוא. ', app ? h('a', { class: 'link', href: WA_SCREEN }, 'לבדיקה במסך הוואטסאפ') : null);
+  if (waiting()) return say('הטלפון מתחיל לקרוא את ההודעות...');
+  if (running()) return say(r.of ? `הטלפון קורא ומסכם: ${r.done} מתוך ${r.of}. אפשר להמשיך לעבוד.` : 'הטלפון קורא את ההודעות. אפשר להמשיך לעבוד.');
+  if (!r) return app ? null : say('קריאת הודעות חדשות מפעילים מהאפליקציה בטלפון.');
+  if (r.state !== 'done') return say('הקריאה האחרונה נעצרה באמצע. הטלפון ינסה שוב לבד' + (app ? ', או בלחיצה על הכפתור.' : '.'));
+  return h('div', { class: 'run-line' },
+    r.error ? say(r.error) : ui.waAsked && !r.updated ? say('אין הודעות חדשות לסכם.') : null,
+    r.backup ? say(`נכון לגיבוי וואטסאפ מ-${when(r.backup)}. `, app ? 'להודעות חדשות יותר: בוואטסאפ, הגדרות, צ\'אטים, גיבוי צ\'אטים, "גיבוי", ואז שוב הכפתור כאן.' : 'קריאה חדשה מפעילים מהאפליקציה בטלפון.') : null);
+}
 
 /** One note: its words, who and when, the quote it was taken from, and a tick when it is done. */
 function noteRow(id, p, i, named = false) {
@@ -71,7 +92,8 @@ function personPage(id, p) {
   const part = (title, items) => (items.length ? h('div', { class: 'card' }, h('h2', {}, title), h('ul', { class: 'pnotes' }, items.map((i) => noteRow(id, p, i)))) : null);
   return h('div', { class: 'people' },
     h('div', { class: 'people-bar' },
-      h('button', { class: 'link', onclick: () => go(null) }, '→ כל האנשים'), refresh()),
+      h('button', { class: 'link', onclick: () => go(null) }, '→ כל האנשים'), hasChat(p) && inAndroidApp() ? readNow() : refresh()),
+    hasChat(p) ? runLine() : null,
     h('div', { class: 'card' },
       h('div', { class: 'person-top' }, h('h2', {}, p.name), h('span', { class: 'chip' }, KINDS[p.kind] ?? KINDS.other),
         p.supplier ? h('button', { class: 'link', onclick: () => { ui.tab = 'suppliers'; ui.supplier = p.supplier; render(); scrollTo(0, 0); } }, 'לחשבוניות של הספק') : null,

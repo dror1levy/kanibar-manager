@@ -96,6 +96,8 @@ if (OPENED.has('app')) {
 }
 export const inAndroidApp = () => sessionStorage.getItem('kanibar-app') === '1';
 export const WA_SCREEN = 'intent://whatsapp#Intent;scheme=kanibar;package=app.kanibar;end';
+/** Reads the chats for the people tab at once and comes straight back (WhatsAppActivity). An older app opens the screen. */
+export const WA_NOW = WA_SCREEN.replace('whatsapp#', 'whatsapp?now=1#');
 
 /** A file of the inbox once it was dealt with: an invoice's own file if one uses it, otherwise to Drive's bin (the
  *  original stays in WhatsApp on the phone). `reading`: the phone's reading of it, done with too. */

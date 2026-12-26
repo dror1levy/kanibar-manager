@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -79,6 +80,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
@@ -98,6 +100,19 @@ fun siteIntent(context: Context, sent: Boolean): Intent =
 class WhatsAppActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The people tab's button (WA_NOW in importer.js): starts the reading and goes straight back to the site. When something
+        // is not set up yet, the screen opens to do it.
+        if (savedInstanceState == null && intent?.data?.getQueryParameter("now") == "1") {
+            if (PeopleWorker.ready(applicationContext)) {
+                lifecycleScope.launch {
+                    val ok = runCatching { PeopleWorker.now(applicationContext) }.isSuccess
+                    Toast.makeText(applicationContext, if (ok) R.string.people_now else R.string.people_now_failed, Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+                return
+            }
+            Toast.makeText(applicationContext, R.string.people_now_setup, Toast.LENGTH_LONG).show()
+        }
         enableEdgeToEdge()
         setContent {
             val brand = colorResource(R.color.brand)

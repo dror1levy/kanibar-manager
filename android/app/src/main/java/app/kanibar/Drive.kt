@@ -147,12 +147,18 @@ class Drive(private val token: String) {
     fun people(): JSONObject? = byRole("wa-people", "id,modifiedTime").maxByOrNull { it.optString("modifiedTime") }?.let { JSONObject(String(bytes(it.getString("id")))) }
 
     /** The names of WhatsApp's groups, for the site to pick from (people.js). */
-    fun saveGroups(groups: List<WhatsAppBackup.Group>) {
-        val body = JSONObject().put("v", 1).put("at", System.currentTimeMillis())
-            .put("groups", JSONArray(groups.map { JSONObject().put("jid", it.jid).put("name", it.name) })).toString().toRequestBody(json)
-        val file = byRole("wa-groups", "id,modifiedTime").maxByOrNull { it.optString("modifiedTime") }?.getString("id")
-        if (file == null) create(JSONObject().put("name", "קבוצות.json").put("parents", JSONArray().put(folder())).put("mimeType", "application/json")
-            .put("appProperties", JSONObject().put("app", APP).put("role", "wa-groups")), body)
+    fun saveGroups(groups: List<WhatsAppBackup.Group>) = saveOne("wa-groups", "קבוצות.json", JSONObject().put("v", 1).put("at", System.currentTimeMillis())
+        .put("groups", JSONArray(groups.map { JSONObject().put("jid", it.jid).put("name", it.name) })))
+
+    /** How the run of the summaries stands, for the site to show ([PeopleWorker]). */
+    fun saveRun(run: JSONObject) = saveOne("wa-people-run", "ריצת סיכומים.json", run)
+
+    /** The one file of a role, written over. */
+    private fun saveOne(role: String, name: String, content: JSONObject) {
+        val body = content.toString().toRequestBody(json)
+        val file = byRole(role, "id,modifiedTime").maxByOrNull { it.optString("modifiedTime") }?.getString("id")
+        if (file == null) create(JSONObject().put("name", name).put("parents", JSONArray().put(folder())).put("mimeType", "application/json")
+            .put("appProperties", JSONObject().put("app", APP).put("role", role)), body)
         else run(Request.Builder().url(upload.newBuilder().addPathSegment(file).addQueryParameter("uploadType", "media").addQueryParameter("fields", "id").build()).patch(body))
     }
 

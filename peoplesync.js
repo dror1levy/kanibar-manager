@@ -1,5 +1,5 @@
 // The people tab's data between the site and the phone. The site leaves the list of people in Drive (role=wa-people), the
-// Android app summarizes their chats (People.kt), leaves the groups' names to pick from (role=wa-groups) and leaves a file for each (role=wa-people-summary), and the site shows them.
+// Android app summarizes their chats (People.kt), leaves the groups' names to pick from (role=wa-groups), how its last run went (role=wa-people-run) and leaves a file for each (role=wa-people-summary), and the site shows them.
 
 import { withToken } from './auth.js';
 import { APP, DRIVE, UPLOAD } from './const.js';
@@ -59,6 +59,8 @@ export async function loadSummaries() {
       by[id] = had?.file === f.id && had.modified === f.modifiedTime ? had : { file: f.id, modified: f.modifiedTime, summary: await withToken(() => drive(`${DRIVE}/${f.id}?alt=media`)) };
     }
     st.by = by; st.error = null;
+    await loadRun();
+    if (running()) watchRun();
   } catch (e) { st.error = e.message; }
   st.loading = false; st.at = Date.now();
 }
@@ -66,6 +68,32 @@ export async function loadSummaries() {
 export function freshSummaries() {
   if (!ui.token || ui.stale || !tokenFresh() || ui.people?.loading || Date.now() - (ui.people?.at ?? 0) < AGAIN) return;
   loadSummaries().then(() => { if (ui.tab === 'people') render(); });
+}
+/** How the phone's last run went, into ui.waRun: {state: running/retry/done, at, backup, done, of, updated, error}. */
+async function loadRun() {
+  const f = (await withToken(() => driveList(role('wa-people-run'), 'id')))[0];
+  if (f) ui.waRun = await withToken(() => drive(`${DRIVE}/${f.id}?alt=media`));
+}
+/** The phone says it is reading; one that was not heard from for long was stopped. */
+export const running = () => ui.waRun?.state === 'running' && Date.now() - ui.waRun.at < 15 * 60000;
+/** The button was pressed and the phone has not answered yet. */
+export const waiting = () => !!ui.waAsked && !(ui.waRun?.at > ui.waAsked);
+const LOOK = 6000;
+let watching = false;
+/** Follows a run until it is over, showing each summary as it arrives. */
+export async function watchRun() {
+  if (watching) return;
+  watching = true;
+  try {
+    const end = Date.now() + 20 * 60000;
+    while (Date.now() < end && (running() || (waiting() && Date.now() - ui.waAsked < 3 * 60000))) {
+      await new Promise((r) => setTimeout(r, LOOK));
+      if (document.hidden || !ui.token || ui.stale || !tokenFresh()) continue;
+      await loadSummaries();
+      // Not under the owner's fingers: a form or a note being written stays as it is.
+      if (ui.tab === 'people' && !ui.personForm && !document.activeElement?.matches('input, textarea')) render();
+    }
+  } finally { watching = false; }
 }
 /** WhatsApp's groups as the phone last listed them, into ui.waGroups: {at, groups: [{jid, name}]}, or {none} when it never did. */
 export async function loadGroups() {

@@ -89,6 +89,9 @@
     <string name="people_need_key">צריך קודם מפתח גיבוי ומפתח Gemini, במסך הזה.</string>
     <string name="people_need_backup">חסרה גישה לקבצים או מפתח הגיבוי.</string>
     <string name="people_none">רשימת הקבוצות נשלחה לאתר. עוד לא נבחרו אנשים בלשונית "אנשים"</string>
+    <string name="people_now">קורא את הודעות הוואטסאפ. הסיכומים יתעדכנו באתר.</string>
+    <string name="people_now_failed">הקריאה לא התחילה. אפשר לנסות שוב מהמסך של הוואטסאפ.</string>
+    <string name="people_now_setup">פעם אחת: מפעילים במסך הזה את "סיכומי צ\'אטים", והקריאה מתחילה.</string>
     <string name="people_last">ריצה אחרונה (%1$s): %2$s</string>
     <string name="people_done">%1$d סיכומים עודכנו</string>
     <string name="people_slow">Google לא ענתה או ביקשה להאט. השאר יסוכם בריצה הבאה.</string>

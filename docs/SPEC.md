@@ -146,6 +146,10 @@ use the content and people may read it: everyone's chats go to the free Gemini).
   `voice_prompt`), and the words then join the messages, scrubbed like them. A number spoken in a recording cannot be taken out before
   it is sent. The transcript is not saved. A note taken from one is marked `voice` (by where its quote was found) and shown with
   "🎤 מהקלטה קולית". One whose file is gone, or that could not be made out, is only counted.
+- **Read now** (owner, 2026-12-26): in the Android app the tab has one button, `kanibar://whatsapp?now=1` (`WA_NOW`). `WhatsAppActivity`
+  starts the run (`PeopleWorker.now`) and closes itself; it stays open only when something is not set up. The phone writes how it
+  goes to one file (`role=wa-people-run`), and the site follows it (`watchRun`) and shows which backup the summaries are true to.
+  The phone reads WhatsApp's backup, never the live chat; "Back up" in WhatsApp makes a newer one. A computer cannot start a run.
 - **The summary:** a file for each person (`role=wa-people-summary`, `person`): `now`, `items` (`id, type` open/agreed, `text, who, due, date,
   quote, unsure, voice, closed`), `last`, `heard` and `voice` (voice messages written down, and not), and `through`: up to when each chat was read. Gemini only adds notes and closes open ones, so
   a bad answer cannot wipe what was there. A quote not found in the messages is dropped and the note marked `unsure`.
