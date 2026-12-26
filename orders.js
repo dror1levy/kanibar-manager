@@ -9,8 +9,10 @@ const AMOUNT = new RegExp(`^(?:x\\s*)?${NUMBER}\\s*${UNIT}?$`);
 /** An amount at the head of a product's note, "2 ארגזים גדולים": it goes to the amount. */
 const LEADS = new RegExp(`^(${NUMBER}(?:\\s*${UNIT})?)(?:[\\s,]+(.*))?$`);
 const HELLO = /^(היי|הי|שלום|בוקר טוב|ערב טוב|צהריים טובים|אהלן|תודה|תודה רבה|בבקשה)(\s+[א-ת]+)?[\s!.,:)]*$/;
-const ORDER = /^(להזמין|להביא|לקנות|לרכוש|צריך|חסר|חסרים|הזמנה|הזמנת|רשימת|מוצרים)(?=[\s:]|$)/;
-const NAMES = /^(חסר|חסרים|הזמנה|הזמנת|רשימת|רשימה|מוצרים)(?=\s|$)/;
+const ORDER = /^(להזמין|להביא|לקנות|לרכוש|צריך|חסר|חסרים|חוסרים|הזמנה|הזמנת|רשימת|מוצרים)(?=[\s:]|$)/;
+const NAMES = /^(חסר|חסרים|חוסרים|הזמנה|הזמנת|רשימת|רשימה|מוצרים)(?=\s|$)/;
+/** A heading that came as if it were a product. */
+const titled = (x) => !x.amount && !x.note && /^(חסר|חסרים|חוסרים|הזמנה|רשימה|מוצרים|(מוצרים|רשימת) (חסרים|חוסרים))$/.test(seen(x.name).replace(/[*_:\s]+$/, '').trim());
 const BULLET = /^[-–•●▪*·✓☐]\s+/;
 /** Without the characters that cannot be seen: WhatsApp puts some before a word, and the same product must have one name. */
 const seen = (text) => String(text ?? '').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]/g, '');
@@ -38,7 +40,7 @@ export function readLines(text) {
   const byGap = !byBullet && !byMark && apart >= 2 && apart < full.length / 2;
   const heads = (l, i) => (byBullet ? !BULLET.test(l) && l.length <= 40 : byGap ? alone(i) && isWord(l) && i < lines.length - 1 : byMark ? marked(l) : isWord(l) && !lines[i - 1] && !!lines[i + 1] && lines.slice(i + 1).includes(''));
   // Groups by blank lines alone: the last one has no blank line after it, so it is known by those before it.
-  const blocks = !byBullet && !byMark && !byGap && lines.some((l, i) => l && heads(l, i));
+  const blocks = !byBullet && !byMark && !byGap && lines.some((l, i) => l && !HELLO.test(l) && heads(l, i));
   let title = '', group = '', headed = false, dropped = false;
   const list = [];
   lines.forEach((l, i) => {
@@ -65,10 +67,36 @@ export function readSentence(text) {
   const t = seen(text).trim();
   if (!ORDER.test(t)) return null;
   const cut = t.indexOf(':'), title = cut > 0 && cut < 60 ? t.slice(0, cut) : '';
-  const rest = title ? t.slice(cut + 1) : t.replace(/^(להזמין|להביא|לקנות|לרכוש|צריך|חסרים|חסר|הזמנת|הזמנה)\s+/, '');
+  const rest = title ? t.slice(cut + 1) : t.replace(/^(להזמין|להביא|לקנות|לרכוש|צריך|חוסרים|חסרים|חסר|הזמנת|הזמנה)\s+/, '');
   const parts = rest.split(/,\s+|\n/).map((x) => x.trim().replace(/\.$/, '')).filter(Boolean);
   if (parts.length < 3 || parts.some((x) => x.length > 45)) return null;
   return { title, list: parts.map((x) => product(x, '')) };
+}
+
+/**
+ * Several orders as one list. `list`: [{ref, by, o}], the newest first; `take(ref, r)`: whether a line still belongs. The same product asked for
+ * in two of them, by the same words, is one line, with all its `parts` [{ref, r}] and who asked (`by`). Its amount is the one the owner
+ * set, or else the newest that was asked. In the same shape as orderOf.
+ */
+export function together(list, take = () => true) {
+  const groups = new Map(), found = new Map();
+  for (const { ref, by, o } of list) for (const g of o.groups) for (const r of g.rows.filter((x) => take(ref, x))) {
+    const words = [r.name, r.was].filter(Boolean).map(forms);
+    const hit = words.map((w) => found.get(w)).find((x) => x && !x.parts.some((p) => p.ref === ref));
+    const row = hit ?? { key: '', parts: [] };
+    if (!hit) { if (!groups.has(g.name)) groups.set(g.name, []); groups.get(g.name).push(row); }
+    row.parts.push({ ref, r, by });
+    for (const w of words) if (!found.has(w)) found.set(w, row);
+  }
+  const rows = (all) => all.map((row) => {
+    const { parts } = row, first = parts[0].r, set = parts.find((p) => p.r.amount !== p.r.asked)?.r, said = parts.filter((p) => p.r.asked), a = set ?? said[0]?.r ?? first;
+    const name = parts.find((p) => p.r.was)?.r ?? first;
+    return Object.assign(row, { key: `${parts[0].ref}/${first.key}`, name: name.name, was: name.was, amount: a.amount, asked: said[0]?.r.asked ?? '', note: [...new Set(parts.map((p) => p.r.note).filter(Boolean))].join(', '),
+      by: parts.map((p) => p.by + (said.length > 1 && p.r.asked ? ` (${p.r.asked})` : '')).join(', ') });
+  });
+  const out = [...groups].map(([name, all]) => ({ name, rows: rows(all) }));
+  return { doubt: list.some((x) => x.o.doubt), count: out.reduce((n, g) => n + g.rows.length, 0), groups: out,
+    off: list.flatMap(({ ref, by, o }) => (o.off ?? []).map((r) => ({ ...r, key: `${ref}/${r.key}`, by, parts: [{ ref, r }] }))) };
 }
 
 /** Where the phone cuts a long message (People.kept). */
@@ -82,9 +110,10 @@ export function orderOf(i) {
 function work(i) {
   if (i.type !== 'open' && !i.list) return null;
   const from = i.from ?? [], read = from.map((m) => readLines(m.text)).filter(Boolean);
-  const lines = read.length ? { title: read[0].title, list: read.flatMap((r) => r.list), guess: read.some((r) => r.guess) || from.some((m) => m.text?.length >= CUT) } : null;
+  const lines = read.length ? { title: read[0].title, list: read.flatMap((r) => r.list).filter((x) => !titled(x)), guess: read.some((r) => r.guess) || from.some((m) => m.text?.length >= CUT) } : null;
   // Gemini's list is checked against the message: when the number of products differs, the message's own lines win if they are clear.
-  const own = i.list?.length >= 2 ? { title: '', list: i.list, guess: !!lines && lines.list.length !== i.list.length } : null;
+  const given = i.list?.filter((x) => !titled(x));
+  const own = given?.length >= 2 ? { title: '', list: given, guess: !!lines && lines.list.length !== given.length } : null;
   const got = own && !(own.guess && !lines.guess) ? own : lines ?? readSentence(i.text);
   if (!got) return null;
   const { title } = got;
@@ -153,6 +182,8 @@ const FINAL = { ם: 'מ', ן: 'נ', ץ: 'צ', ף: 'פ', ך: 'כ' };
 const root = (w) => w.replace(/["'״׳]/g, '').replace(/(ייה|יות|ות|ים|יה|ה|(?<=.{4})ת)$/, '').replace(/[םןץףך]/g, (c) => FINAL[c]).replace(/(?<=.)ו/g, '');
 const roots = (text) => String(text ?? '').split(/[\s,/.()\-–]+/).filter((w) => w && !/^(מוצר|מוצרי|מוצרים|סוגי|כל|של|עם|בלי|או|שונות)$/.test(w)).map((w) => root(w.replace(/^ו(?=.{4})/, ''))).filter((w) => w.length >= 2);
 const alike = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
+/** The same product, for one line of two: the same words in any form and order, and nothing left out, a number too. */
+const forms = (text) => String(text).split(/[\s,/.()\-–]+/).filter(Boolean).map(root).sort().join(' ');
 /** Where the owner put the same product written a little differently: עגבנייה and עגבניות, or the words in another order. Every word counts. */
 const sameWords = (text) => [...new Set(roots(text))].sort().join(' ');
 const keptAlike = (name, kept) => {

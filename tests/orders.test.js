@@ -1,6 +1,6 @@
 // The ways people write a list of products, with invented products: deno test --allow-read tests/
 // A way of writing that came out wrong on real data joins here, its shape kept and its words replaced.
-import { counted, named, orderOf, orderText, placeOf, readLines, quantity, readSentence, stepped, without } from '../orders.js';
+import { counted, named, orderOf, orderText, placeOf, readLines, quantity, readSentence, stepped, together, without } from '../orders.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 /** heading -> how many products are under it */
@@ -100,4 +100,20 @@ Deno.test('an amount the owner set is what is sent, and the message keeps its ow
 Deno.test('an amount at the head of the note is the amount', () => {
   const o = orderOf({ type: 'open', text: 'חסר', from: [{ text: 'חסרים\n* מיונז – 2 דליים גדולים\n* חלב – 3% שומן\n* מלח – גס\n* סודה' }] });
   same(o.groups[0].rows.map((r) => [r.amount, r.note]), [['2 דליים', 'גדולים'], ['', '3% שומן'], ['', 'גס'], ['', '']]);
+});
+Deno.test('"חוסרים" is a heading, however it came', () => {
+  const names = (i) => orderOf({ type: 'open', ...i }).groups.flatMap((g) => g.rows.map((r) => r.name)), all = ['כוסות', 'מגבות', 'סבון', 'קשיות'];
+  for (const text of ['חוסרים\n' + all.join('\n'), 'חוסרים:\n' + all.join('\n'), 'היי\nחוסרים\n\n' + all.join('\n'), all.join('\n') + '\nחוסרים', '* חוסרים\n* ' + all.join('\n* ')]) same(names({ text: 'חסר ציוד', from: [{ text }] }), all);
+  same(names({ text: 'חוסרים', list: ['חוסרים', ...all].map((name) => ({ name, group: '', amount: '', note: '' })) }), all);
+  same(names({ text: 'חוסרים כוסות, מגבות, סבון, קשיות', from: [] }), all);
+});
+Deno.test('orders of several people are one list, the same product once', () => {
+  const said = (text) => counted(orderOf({ type: 'open', text, from: [] })), ref = (list, take) => together(list, take);
+  const a = said('להזמין מיונז 2 דליים, חסה, כוס 8'), b = said('להזמין חסה 3, מיונז 5 דליים, כוס 4'), now = ref([{ ref: 'a', by: 'דליה', o: a }, { ref: 'b', by: 'עמית', o: b }]);
+  same(now.groups[0].rows.map((r) => [r.key, r.name, r.amount, r.by]), [['a/מיונז', 'מיונז', '2 דליים', 'דליה (2 דליים), עמית (5 דליים)'], ['a/חסה', 'חסה', '3', 'דליה, עמית'], ['a/כוס', 'כוס', '8', 'דליה (8), עמית (4)']]);
+  same(ref([{ ref: 'a', by: '', o: a }, { ref: 'b', by: '', o: counted(b, { חסה: '9' }) }]).groups[0].rows[1].amount, '9');
+  same(ref([{ ref: 'a', by: '', o: said('להזמין נוזל, חסה, מלח') }, { ref: 'b', by: '', o: named(said('להזמין סבון, קשיות, כוסות'), { סבון: 'נוזל' }) }]).count, 5);
+  same(ref([{ ref: 'a', by: '', o: a }, { ref: 'b', by: '', o: b }], (r) => r === 'b').groups[0].rows.map((r) => r.key), ['b/חסה', 'b/מיונז', 'b/כוס']);
+  const twice = orderOf({ type: 'open', text: 'חסר', from: [{ text: 'חסרים\n* קרח\n* מלח\n* קרח\n* סודה' }] });
+  same(ref([{ ref: 'a', by: '', o: twice }]).count, 4);
 });
