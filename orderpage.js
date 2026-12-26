@@ -25,7 +25,7 @@ export function orderBoard({ o, on, mark, remove, rename, closed, head, tools, b
     const store = () => {
       const name = f.text.trim().replace(/\s+/g, ' '), to = name || (r.was ?? r.name);
       // It stays where it stood, unless the new name has a place of its own already.
-      if (place && norm(to) !== norm(r.name) && data.productPlace?.[norm(to)] == null) put([to], place);
+      if (place && norm(to) !== norm(r.name) && data.productPlace?.[norm(to)] == null) put([{ name: to }], place);
       over(); rename(r, name);
     };
     return h('div', { class: 'po-ask po-rename' },
@@ -106,11 +106,12 @@ export function orderBoard({ o, on, mark, remove, rename, closed, head, tools, b
 /** Puts products under a supplier or a category, here and in every order to come; '' takes them out, '+' asks for a new one first. */
 function drop(rows, to) {
   over(); ui.orderPick = null;
-  if (to === '+') { ui.placeForm = { name: '', sells: '', phone: '', then: rows.map((r) => r.name) }; return render(); }
-  put(rows.map((r) => r.name), to);
+  if (to === '+') { ui.placeForm = { name: '', sells: '', phone: '', then: rows }; return render(); }
+  put(rows, to);
   keep();
 }
-const put = (names, to) => { data.productPlace = { ...data.productPlace, ...Object.fromEntries(names.map((n) => [norm(n), to])) }; };
+/** Kept by the name in the message too when the owner gave another: the next order comes with that one. */
+const put = (rows, to) => { data.productPlace = { ...data.productPlace, ...Object.fromEntries(rows.flatMap((r) => [r.name, r.was]).filter(Boolean).map((n) => [norm(n), to])) }; };
 
 /** The big squares to drop on, or to press. */
 const tiles = (choose) => { const all = places(); return h('div', { class: 'po-tiles' + (all.length > 6 ? ' many' : '') },
@@ -223,7 +224,7 @@ function placeForm() {
     over(); keep();
   };
   return h('div', { class: 'card person-form' }, h('h2', {}, f.id ? 'עריכה' : 'ספק או קטגוריה'),
-    f.then?.length ? h('p', { class: 'muted' }, f.then.length === 1 ? `"${f.then[0]}" יעבור לכאן אחרי השמירה.` : `${f.then.length} מוצרים יעברו לכאן אחרי השמירה.`) : null,
+    f.then?.length ? h('p', { class: 'muted' }, f.then.length === 1 ? `"${f.then[0].name}" יעבור לכאן אחרי השמירה.` : `${f.then.length} מוצרים יעברו לכאן אחרי השמירה.`) : null,
     f.error ? h('div', { class: 'msg error' }, f.error) : null,
     field('name', 'שם', 'שם של ספק, או סוג כמו ירקות.'),
     field('sells', 'אילו מוצרים (לא חובה)', 'למשל: רטבים, שמן, גבינות. מוצר שזה מתאים לו יופיע כאן מראש.'),

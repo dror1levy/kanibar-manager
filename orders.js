@@ -126,12 +126,18 @@ const FINAL = { ם: 'מ', ן: 'נ', ץ: 'צ', ף: 'פ', ך: 'כ' };
 const root = (w) => w.replace(/["'״׳]/g, '').replace(/(ייה|יות|ות|ים|יה|ה|(?<=.{4})ת)$/, '').replace(/[םןץףך]/g, (c) => FINAL[c]).replace(/(?<=.)ו/g, '');
 const roots = (text) => String(text ?? '').split(/[\s,/.()\-–]+/).filter((w) => w && !/^(מוצר|מוצרי|מוצרים|סוגי|כל|של|עם|בלי|או|שונות)$/.test(w)).map((w) => root(w.replace(/^ו(?=.{4})/, ''))).filter((w) => w.length >= 2);
 const alike = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
+/** Where the owner put the same product written a little differently: עגבנייה and עגבניות, or the words in another order. Every word counts. */
+const sameWords = (text) => [...new Set(roots(text))].sort().join(' ');
+const keptAlike = (name, kept) => {
+  const words = sameWords(name), to = words ? new Set(Object.keys(kept ?? {}).filter((k) => sameWords(k) === words).map((k) => kept[k])) : null;
+  return to?.size === 1 ? [...to][0] : undefined;
+};
 /**
  * Under which supplier or category a product goes: where the owner put it, or else the one whose kinds of products its name says,
  * and then the one its heading in the message says. null when none. `key`: the product's name in `kept`; '' there is none, by his choice.
  */
 export function placeOf(name, heading, places, kept, key) {
-  const own = kept?.[key];
+  const own = kept?.[key] ?? keptAlike(name, kept);
   if (own === '') return null;
   if (own && places.some((p) => p.id === own)) return own;
   for (const words of [roots(name), roots(heading)]) {
