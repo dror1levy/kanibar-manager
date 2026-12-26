@@ -26,7 +26,40 @@ the data is kept.
 | Path | What it is |
 | --- | --- |
 | `index.html`, `style.css` | The page and its styles |
-| `app.js` | The app: state, Gmail scan, Drive sync, every tab |
+| `app.js` | The start alone: wires the page together, signs in, and the listeners that belong to no one part |
+| `const.js` | The names, addresses and lists that never change: Google scopes, Drive ids, categories, document types, months. APP stays 'kanibar-invoices': it is how the saved data is found in Drive |
+| `state.js` | The data and the screen state, the slots the page is wired to at startup, and the small questions every part asks (is the sign-in fresh, is this the phone's list) |
+| `store.js` | Saving: localStorage, the one folder in Drive with the state file and the files added by hand, and the three-way merge |
+| `auth.js` | Signing in with Google and keeping the token fresh |
+| `dom.js` | Making elements, formatting numbers, dates and names, icons, and the small shared bits of layout |
+| `invoices.js` | What an invoice is: whose it is, its supplier's key, its category and place, the checks, and view(), the list every tab draws |
+| `reports.js` | Which period a document belongs to: the filters' picks, the platforms' period, and the two-month reports to the accountant |
+| `labels.js` | What a document is marked with: its state, its source, its link to the email |
+| `products.js` | The product lines of the invoices and the suppliers they come from: units, names, the list of suppliers and their logos |
+| `credits.js` | Which invoice a credit note belongs to, and what was bought after the credits |
+| `identity.js` | Who a supplier is, by the owner's hand: giving one a name, splitting a document off it, and joining back |
+| `read.js` | Reading a document with Gemini, reading again, and getting a document's file (Drive, a link, the email) |
+| `scan.js` | The Gmail scan, and the delivery notes fetched for a supplier |
+| `importer.js` | Files that arrive by themselves or many at once: shared to the installed app, a WhatsApp chat export, and what the Android app left in Drive. They wait in a queue and are read one by one |
+| `package.js` | The CSV export, and the package for the accountant |
+| `shell.js` | The page itself: render() draws it all, with the header, the progress of a running job, the filters and the open tab |
+| `nav.js` | Moving between the tabs: the tabs, the sub-tabs of the invoices, and the button that says when Drive was last read |
+| `filters.js` | The period, the filters above the lists, and the picker of the report |
+| `aside.js` | The documents beside טופלו (to check, not counted, deleted): which they are, in what groups, and what the filters let through |
+| `tables.js` | The summary, the invoices' table, the suppliers by month, the fixed expenses, and the documents beside טופלו |
+| `phone.js` | The invoices tab on a phone: the rows, the bars and the sheets |
+| `panel.js` | The file panel: one invoice with its file, its details and its actions |
+| `fileview.js` | Showing files: a PDF's pages, a photo with its marks, and the comparison of a duplicate with its original |
+| `dialog.js` | The form that adds or edits an invoice |
+| `suppliers.js` | The suppliers and products tabs |
+| `supplierpage.js` | One supplier's page: its products, prices and quantities over time, its documents and credits |
+| `income.js` | The platforms tab |
+| `meattab.js` | The meat tab: what the sales report (דוח פריטים from the POS) says was sold, in kilos, against what the invoices say was bought, and the same for the buns. The rules of the report itself are in meat.js |
+| `names.js` | The settings' list of suppliers and their short names, and a supplier's documents that can be joined to another |
+| `settings.js` | The settings tab |
+| `widgets.js` | The shared controls: the date range, a field edited in place, the supplier box, chips, a supplier's terms |
+| `charts.js` | The line charts over time |
+| `history.js` | The phone's and the browser's back button |
 | `gmail.js` | Gmail search and attachment/link handling |
 | `reader.js` | Reading a document with Gemini (AI Studio key kept in the browser) |
 | `reading.json` | The end of the prompt, the shape of the answer and the models, for the site and the Android app |
@@ -57,11 +90,12 @@ Google sign-in only works from an origin listed in the OAuth client
 ### Checks before a commit
 
 ```powershell
-deno lint --rules-exclude=no-unused-vars,no-window,no-window-prefix,no-inner-declarations,prefer-const,no-empty,no-cond-assign,no-control-regex,no-explicit-any app.js
+deno lint --rules-exclude=no-unused-vars,no-window,no-window-prefix,no-inner-declarations,prefer-const,no-empty,no-cond-assign,no-control-regex,no-explicit-any --ignore=.claude,staff,cloud,android,sw.js,reader.js .
 ```
 
-When `app.js` or `style.css` changes, bump its `?v=` in `index.html` (and the `?v=` of a module
-imported from `app.js` that changed), so phones load the new version.
+When any script changes, raise the one number all of them share in `index.html` (its import map and the `app.js` line),
+and for `style.css` its own, so phones load the new version:
+`sed -i 's/\.js?v=206/.js?v=207/' index.html`. A new module gets a line in the import map.
 
 ## Google Cloud
 

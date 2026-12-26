@@ -19,8 +19,10 @@ What each part does and how the data is kept: `docs/SPEC.md`. File map: `README.
 
 A push to `master` publishes to <https://dror1levy.github.io/kanibar-manager/>.
 
-1. `deno lint --rules-exclude=no-unused-vars,no-window,no-window-prefix,no-inner-declarations,prefer-const,no-empty,no-cond-assign,no-control-regex,no-explicit-any app.js`
-2. Bump `?v=` in `index.html` for whichever of `app.js` / `style.css` changed.
+1. `deno lint --rules-exclude=no-unused-vars,no-window,no-window-prefix,no-inner-declarations,prefer-const,no-empty,no-cond-assign,no-control-regex,no-explicit-any --ignore=.claude,staff,cloud,android,sw.js,reader.js .`
+2. Any script changed: raise the one number they all share in `index.html` (the import map and the `app.js` line)
+   with `sed -i 's/\.js?v=OLD/.js?v=NEW/' index.html`. Never one of them alone: phones look for a new version by it.
+   `style.css` has its own. Imports between the modules carry no `?v=`.
 3. Commit, push, then poll `https://dror1levy.github.io/kanibar-manager/?x=RANDOM`
    with curl until the new version shows (about a minute).
 
@@ -58,13 +60,18 @@ the hash away, and reload. The fragment never leaves the browser.
 To feed a file to an `<input type=file>` there, copy it into the served folder for the test, `fetch` it,
 and set `input.files` with a `DataTransfer` before dispatching `change`; delete the copy afterwards.
 
-For pure logic, copy the functions out of `app.js` into a Deno script and test them there —
+For pure logic, copy the functions out of their module into a Deno script and test them there —
 faster and far cheaper than driving the UI.
 
 ## Working in this repo
 
-- `app.js` is ~3000 lines. Never read it whole: `grep -n` for the function and read that
-  range. Same for `style.css`.
+- The page is split into modules; the table in `README.md` says what each holds. Open the one the work is in, and
+  `grep -n` for the function across `*.js` when not sure. The big ones (`income.js`, `supplierpage.js`, `panel.js`,
+  `importer.js`) and `style.css`: read the range, never the whole.
+- The shared state is in `state.js` (`data`, `ui`); a module reads it by importing it, and only `setData` replaces
+  `data`. `render` and `afterSignIn` are imported from there too: slots `app.js` fills at the start.
+- Imports between the modules never form a circle; listeners on the whole document stay in `app.js`, in their order.
+- A new module needs a line in the import map of `index.html`.
 - Don't ask for the current version numbers here — this file goes stale. `git log` and
   `index.html` are the truth.
 
@@ -110,8 +117,8 @@ flight, a one-line answer, or anything that needs what is only in this conversat
 
 ### Don't spend tokens for nothing
 
-- `app.js` is ~3000 lines. `grep -n` for the function, then read that range. Never the
-  whole file; the same for `style.css`.
+- Open only the module the work is in (`README.md` has the table); in a long one `grep -n` for the function and read
+  that range. The same for `style.css`.
 - Read parts of files with `sed -n '120,180p'`, not `cat`.
 - Prefer `read_page` / `get_page_text` over screenshots when driving a browser — a
   screenshot costs about as much as 300 lines of code, and a test loop takes ten of them.

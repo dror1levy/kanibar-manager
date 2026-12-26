@@ -1,7 +1,7 @@
 // The employees' app, from the admin app (owner, 2026-12-18): the employees' personal links (each one's key is their
 // link to staff/), managers, and the products list the employees report shortages from. Calls the employees' app's
 // server (cloud/staff/) with the owner's Google sign-in.
-import { CONFIG } from './config.js?v=4';
+import { CONFIG } from './config.js';
 
 // Its own site (see staff/staff.js); a local copy of the admin app links to the local copy of staff/.
 const STAFF_URL = ['localhost', '127.0.0.1'].includes(location.hostname) ? new URL('staff/', location.href.replace(/[?#].*$/, '')).href

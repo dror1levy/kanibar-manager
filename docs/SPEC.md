@@ -1,8 +1,8 @@
 # ניהול קניבר: how it works
 
 A single-page app (plain ES modules, no build) that keeps the restaurant's purchase documents and
-turns them into expenses, supplier and product figures. Everything below is in `app.js` unless
-another file is named.
+turns them into expenses, supplier and product figures. `app.js` is only the start of the page; the
+work is in the modules it loads, and the table in `README.md` says which file holds what.
 
 ## Tabs
 
@@ -32,7 +32,7 @@ inner screen adds its `ui` field to `PLACE`; something new that opens over the s
 
 The accountant gets a report every two months: Jan-Feb, Mar-Apr, May-Jun, Jul-Aug, Sep-Oct, Nov-Dec. A
 report is named by its first month (`2026-11` is Nov-Dec 2026). An invoice belongs to the report of its document's
-date (`autoReport`, `reportOf` in app.js). One that was missed and added after that report closed goes into the report
+date (`autoReport`, `reportOf` in `reports.js`). One that was missed and added after that report closed goes into the report
 open when it was added. The app is not told when a report was filed: a report counts as closed from the 16th of the
 month after it (`REPORT_GRACE`), the same day the picker moves on to the next one. With no date, an invoice goes into
 the report open when it was added; a date far ahead (a misreading) puts it no later than the report after that of its adding.
@@ -182,7 +182,7 @@ newer `touched`.
 - **Gap** = bought − sold, in kg, as a share of bought, and in ₪ at the average price per kg bought.
 - **Ignored dishes.** `IGNORED` in `meat.js` (שיפודי אנטריקוט, צ'וריסוס, קנטקי) are dropped from the sold side
   as if the report did not list them: not counted, not listed, not asked about.
-- **Buns (לחמניות).** Bought: the products of the bakery אלפראן (`BAKERY` in `app.js`, matched on the supplier's
+- **Buns (לחמניות).** Bought: the products of the bakery אלפראן (`BAKERY` in `meattab.js`, matched on the supplier's
   name; these are left out of the meat tables), through the same `purchaseLines`, by kind: mini, large, ciabatta. The
   kind is the owner's choice (`data.bunProducts`, by product id: `kind`, and `per` = buns in one unit) or a guess by
   name (`bunGuess`: מיני → mini, ג'בטה/גאבטה → ciabatta, בורגר/לחמני… → large; marked as a guess). A pack counts its buns:
@@ -270,6 +270,6 @@ same JSON, and reload.
 
 ## Deploying
 
-Commit and push to `master`; GitHub Pages publishes in about a minute. Bump `?v=` in
-`index.html` for every changed script or stylesheet, then check that the new `app.js?v=N` is
+Commit and push to `master`; GitHub Pages publishes in about a minute. Raise the
+number the scripts share in `index.html` when any script changed (and the stylesheet's own), then check that the new `app.js?v=N` is
 served before reloading.
