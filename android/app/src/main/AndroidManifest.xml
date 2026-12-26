@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Reading invoices goes on when the app is left (ReadWorker). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -14,6 +15,8 @@
     <!-- The owner's other app, to take the WhatsApp backup key from (TakeKey). -->
     <queries>
         <package android:name="app.invoicecollector" />
+        <!-- To open it and press its backup button (WaBackupService). -->
+        <package android:name="com.whatsapp" />
     </queries>
 
     <application
@@ -81,6 +84,18 @@
                 <data android:scheme="kanibar" android:host="whatsapp" />
             </intent-filter>
         </activity>
+
+        <!-- Presses WhatsApp's backup button for the people tab. Off until the owner turns it on in the phone's settings. -->
+        <service
+            android:name=".WaBackupService"
+            android:exported="false"
+            android:label="@string/backup_service_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/backup_service" />
+        </service>
 
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

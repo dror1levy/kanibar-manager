@@ -89,6 +89,14 @@
     <string name="people_need_key">צריך קודם מפתח גיבוי ומפתח Gemini, במסך הזה.</string>
     <string name="people_need_backup">חסרה גישה לקבצים או מפתח הגיבוי.</string>
     <string name="people_none">רשימת הקבוצות נשלחה לאתר. עוד לא נבחרו אנשים בלשונית "אנשים"</string>
+    <string name="people_now">קורא את הודעות הוואטסאפ. הסיכומים יתעדכנו באתר.</string>
+    <string name="people_now_failed">הקריאה לא התחילה. אפשר לנסות שוב מהמסך של הוואטסאפ.</string>
+    <string name="people_now_setup">פעם אחת: מפעילים במסך הזה את "סיכומי צ\'אטים", והקריאה מתחילה.</string>
+    <string name="backup_service_name">קניבר: גיבוי וואטסאפ בלחיצה</string>
+    <string name="backup_service_description">מאפשר לכפתור "קריאת הודעות עכשיו" להפעיל גיבוי בוואטסאפ: פותח את וואטסאפ, עובר להגדרות, צ\'אטים, גיבוי צ\'אטים, לוחץ "גיבוי" וחוזר. פועל רק אחרי לחיצה על הכפתור ורק בוואטסאפ, ולא שומר או שולח דבר ממה שמופיע במסך.</string>
+    <string name="backup_off">כדי שהכפתור באתר יביא גם את ההודעות מהרגע, האפליקציה צריכה ללחוץ בעצמה על "גיבוי" בוואטסאפ. בשביל זה מפעילים פעם אחת בהגדרות הנגישות את "קניבר: גיבוי וואטסאפ בלחיצה". ההרשאה מאפשרת לאפליקציה לראות את המסכים של וואטסאפ וללחוץ בהם. היא משתמשת בה רק אחרי לחיצה על הכפתור, ורק ב-Wi-Fi, כי וואטסאפ מעלה את הגיבוי גם ל-Google.</string>
+    <string name="backup_on">הכפתור באתר מפעיל גיבוי חדש בוואטסאפ לפני הקריאה (ב-Wi-Fi).</string>
+    <string name="backup_open_settings">פתיחת הגדרות הנגישות</string>
     <string name="people_last">ריצה אחרונה (%1$s): %2$s</string>
     <string name="people_done">%1$d סיכומים עודכנו</string>
     <string name="people_slow">Google לא ענתה או ביקשה להאט. השאר יסוכם בריצה הבאה.</string>
