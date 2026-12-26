@@ -11,7 +11,7 @@ import java.time.ZoneId
  * in Drive is the summary, with a short quote for each note.
  */
 object People {
-    /** Someone picked on the site (people.js): [phones] as WhatsApp keeps them, [groups] by name, [done] the notes the owner ticked off. */
+    /** Someone picked on the site (people.js): [phones] as WhatsApp keeps them, [groups] by jid (picked from the phone's list) or by name (typed), [done] the notes the owner ticked off. */
     data class Person(val id: String, val name: String, val kind: String, val phones: Set<String>, val groups: Set<String>, val done: Set<String>)
 
     /** A message of a chat with someone picked. [source]: [ofPhone] or [ofGroup]. [who]: the writer's name, [OWNER] for the owner.
@@ -37,7 +37,7 @@ object People {
 
     fun ofPhone(phone: String) = "p:$phone"
     fun ofGroup(name: String) = "g:" + groupKey(name)
-    /** A group is found by its name, as typed on the site. */
+    /** A group is found by its jid or by its name, as kept on the site. */
     fun groupKey(name: String) = name.replace(Regex("[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]"), "").trim().replace(Regex("\\s+"), " ").lowercase()
     fun sources(p: Person): Set<String> = p.phones.map(::ofPhone).toSet() + p.groups.map(::ofGroup)
 

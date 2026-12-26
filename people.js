@@ -3,7 +3,7 @@
 
 import { fmtDate, h, uid } from './dom.js';
 import { inAndroidApp, WA_SCREEN } from './importer.js';
-import { dropSummary, freshSummaries, loadSummaries, notesOf, sendPeople, waPhone } from './peoplesync.js';
+import { dropSummary, freshSummaries, loadGroups, loadSummaries, notesOf, sendPeople, waPhone } from './peoplesync.js';
 import { data, note, render, ui } from './state.js';
 import { save } from './store.js';
 import { supplierOptions } from './widgets.js';
@@ -32,7 +32,7 @@ function overview() {
     h('div', { class: 'people-bar' },
       kinds.length > 1 ? h('div', { class: 'sub-tabs' }, [[null, 'כולם'], ...kinds.map((k) => [k, GROUPS[k]])].map(([k, label]) =>
         h('button', { class: (kinds.includes(ui.personKind) ? ui.personKind : null) === k ? 'on' : '', onclick: () => { ui.personKind = k; render(); } }, label))) : null,
-      h('button', { class: 'primary', onclick: () => { ui.personForm = { kind: 'employee', name: '', phones: '', groups: '', supplier: '' }; render(); } }, '＋ הוספת אדם'),
+      h('button', { class: 'primary', onclick: () => { ui.personForm = { kind: 'employee', name: '', phones: [], groups: [], groupNames: {}, supplier: '' }; openForm(); } }, '＋ הוספת אדם'),
       all.length ? refresh() : null),
     ui.people?.error ? h('div', { class: 'msg error' }, h('span', { class: 'msg-text' }, 'הסיכומים לא נטענו: ' + ui.people.error)) : null,
     !all.length ? h('div', { class: 'card center' }, h('p', {}, 'כאן תהיה כרטיסייה לכל מי שקשור למסעדה, עם סיכום של מה שחשוב בוואטסאפ.'), h('p', { class: 'muted' }, 'מוסיפים אדם עם מספר הטלפון שלו, ובכל בוקר הטלפון מסכם את ההודעות החדשות.')) : null,
@@ -75,7 +75,7 @@ function personPage(id, p) {
     h('div', { class: 'card' },
       h('div', { class: 'person-top' }, h('h2', {}, p.name), h('span', { class: 'chip' }, KINDS[p.kind] ?? KINDS.other),
         p.supplier ? h('button', { class: 'link', onclick: () => { ui.tab = 'suppliers'; ui.supplier = p.supplier; render(); scrollTo(0, 0); } }, 'לחשבוניות של הספק') : null,
-        h('button', { class: 'link', onclick: () => { ui.personForm = { id, kind: p.kind, name: p.name, phones: (p.phones ?? []).map((x) => '+' + x).join(', '), groups: (p.groups ?? []).join('\n'), supplier: supplierName(p.supplier) }; render(); } }, '✎ עריכה')),
+        h('button', { class: 'link', onclick: () => { ui.personForm = { id, kind: p.kind, name: p.name, phones: [...(p.phones ?? [])], groups: [...(p.groups ?? [])], groupNames: { ...p.groupNames }, supplier: supplierName(p.supplier) }; openForm(); } }, '✎ עריכה')),
       h('p', { class: 'person-now' }, s?.now || (hasChat(p) ? 'עוד אין סיכום. הוא יגיע אחרי שהטלפון יקרא את הגיבוי.' : 'לא הוגדר מספר טלפון, ולכן אין סיכום מוואטסאפ.')),
       s ? h('div', { class: 'muted small' }, `סוכם ב-${when(s.at)} · הודעה אחרונה שסוכמה: ${when(s.last)}` + (s.heard ? ` · ${s.heard} הקלטות תומללו` : '') + (s.voice ? ` · ${s.voice} הקלטות לא תומללו` : '')) : null),
     part('פתוח', n.open), part('סוכם', n.agreed),
@@ -86,16 +86,41 @@ function personPage(id, p) {
 }
 const supplierName = (key) => { if (!key) return ''; for (const x of supplierOptions().sups.values()) if (x.key === key) return x.shown; return ''; };
 
+/** The form, with the phone's list of groups read anew. */
+function openForm() {
+  if (ui.token) loadGroups().then(() => { if (ui.personForm) render(); });
+  render();
+}
+/** The phone's own contact picker (Chrome on Android, so in the app too): the page sees only the one picked. */
+const canPick = () => 'contacts' in navigator && 'ContactsManager' in window;
+async function pickContact(f) {
+  try {
+    const [c] = await navigator.contacts.select(['name', 'tel'], { multiple: false });
+    if (!c) return;
+    const found = [...new Set((c.tel ?? []).map(waPhone).filter(Boolean))];
+    f.error = found.length ? null : 'לאיש הקשר הזה אין מספר טלפון תקין.';
+    f.phones = [...new Set([...f.phones, ...found])];
+    if (!f.name.trim()) f.name = c.name?.[0]?.trim() ?? '';
+  } catch (e) { f.error = 'אנשי הקשר לא נפתחו: ' + e.message; }
+  render();
+}
+const showPhone = (p) => (/^972\d{9}$/.test(p) ? `0${p.slice(3, 5)}-${p.slice(5)}` : '+' + p);
+
 function form() {
-  const f = ui.personForm, { sups, list } = supplierOptions();
-  const field = (key, label, hint, attrs = {}) => h('label', {}, label, h(attrs.rows ? 'textarea' : 'input', { id: 'pf-' + key, type: attrs.rows ? null : 'text', value: f[key], autocomplete: 'off', oninput: (e) => { f[key] = e.target.value; }, ...attrs }), hint ? h('span', { class: 'muted small' }, hint) : null);
+  const f = ui.personForm, { sups, list } = supplierOptions(), wa = ui.waGroups;
+  const field = (key, label, hint, attrs = {}) => h('label', {}, label, h('input', { id: 'pf-' + key, type: 'text', value: f[key] ?? '', autocomplete: 'off', oninput: (e) => { f[key] = e.target.value; }, ...attrs }), hint ? h('span', { class: 'muted small' }, hint) : null);
+  const chosen = (key, name) => (f[key].length ? h('div', { class: 'pf-chosen' }, f[key].map((x) => h('span', { class: 'chip' }, h('bdi', {}, name(x)),
+    h('button', { class: 'x', 'aria-label': 'הסרה: ' + name(x), onclick: () => { f[key] = f[key].filter((y) => y !== x); render(); } }, '×')))) : null);
+  const groupName = (g) => wa?.groups?.find((x) => x.jid === g)?.name ?? f.groupNames[g] ?? g;
+  const listed = (wa?.groups ?? []).filter((g) => g.name.toLowerCase().includes((f.find ?? '').trim().toLowerCase()));
+  const choose = (g, on) => { f.groups = on ? [...f.groups, g.jid] : f.groups.filter((x) => x !== g.jid); f.groupNames[g.jid] = g.name; render(); };
   const store = () => {
-    const name = f.name.trim(), typed = f.phones.split(/[,\n;]/).map((x) => x.trim()).filter(Boolean), phones = typed.map(waPhone);
-    const groups = [...new Set(f.groups.split('\n').map((x) => x.trim()).filter(Boolean))];
+    const name = f.name.trim(), typed = (f.typedPhones ?? '').split(/[,\n;]/).map((x) => x.trim()).filter(Boolean), phones = typed.map(waPhone);
     f.error = !name ? 'צריך שם.' : phones.includes(null) ? `המספר "${typed[phones.indexOf(null)]}" לא תקין.` : f.kind === 'supplier' && f.supplier.trim() && !sups.get(f.supplier.trim()) ? 'הספק לא נמצא ברשימה. אפשר להשאיר ריק.' : null;
     if (f.error) return render();
-    const id = f.id ?? uid();
-    const p = { ...data.people?.[id], name, kind: f.kind, phones: [...new Set(phones)], groups };
+    const id = f.id ?? uid(), groups = [...new Set([...f.groups, ...((f.typedGroup ?? '').trim() ? [f.typedGroup.trim()] : [])])];
+    const p = { ...data.people?.[id], name, kind: f.kind, phones: [...new Set([...f.phones, ...phones])], groups,
+      groupNames: Object.fromEntries(groups.filter((g) => g.endsWith('@g.us')).map((g) => [g, groupName(g)])) };
     const key = f.kind === 'supplier' ? sups.get(f.supplier.trim())?.key : null;
     if (key) p.supplier = key; else delete p.supplier;
     data.people = { ...data.people, [id]: p };
@@ -117,8 +142,19 @@ function form() {
     f.error ? h('div', { class: 'msg error' }, f.error) : null,
     h('label', {}, 'סוג', h('select', { id: 'pf-kind', onchange: (e) => { f.kind = e.target.value; render(); } }, Object.entries(KINDS).map(([k, v]) => h('option', { value: k, selected: f.kind === k }, v)))),
     field('name', 'שם'),
-    field('phones', 'טלפון בוואטסאפ', 'כמה מספרים: עם פסיק ביניהם. בלי מספר תהיה כרטיסייה עם הערות בלבד.', { inputmode: 'tel', dir: 'ltr' }),
-    field('groups', 'קבוצות וואטסאפ', 'לא חובה. שם הקבוצה בדיוק כמו בוואטסאפ, כל קבוצה בשורה. נקראות ההודעות של כל מי שבקבוצה.', { rows: 2 }),
+    h('div', { class: 'pf-part' }, h('div', {}, 'וואטסאפ של האדם'), chosen('phones', showPhone),
+      canPick() ? h('button', { onclick: () => pickContact(f) }, f.phones.length ? 'בחירת איש קשר נוסף' : 'בחירה מאנשי הקשר') : null,
+      h('details', { open: !canPick() || !!f.typedPhones, class: 'pf-type' }, h('summary', { class: 'small' }, 'הקלדת מספר'),
+        field('typedPhones', null, canPick() ? null : 'בטלפון אפשר לבחור מאנשי הקשר. במחשב מקלידים את המספר.', { inputmode: 'tel', dir: 'ltr', 'aria-label': 'מספר טלפון' }))),
+    h('div', { class: 'pf-part' }, h('div', {}, 'קבוצות וואטסאפ (לא חובה)'), chosen('groups', groupName),
+      wa?.groups?.length ? h('details', { class: 'pf-groups', open: !!f.groupsOpen, ontoggle: (e) => { f.groupsOpen = e.target.open; } }, h('summary', {}, 'בחירת קבוצות'),
+        h('input', { id: 'pf-find', type: 'search', placeholder: 'חיפוש קבוצה', value: f.find ?? '', oninput: (e) => { f.find = e.target.value; f.groupsOpen = true; render(); } }),
+        h('div', { class: 'pf-list scroll' }, listed.map((g) => h('label', { class: 'check' }, h('input', { id: 'pf-g-' + g.jid, type: 'checkbox', checked: f.groups.includes(g.jid), onchange: (e) => choose(g, e.target.checked) }), h('bdi', {}, g.name))),
+          listed.length ? null : h('div', { class: 'muted small' }, 'אין קבוצה כזאת'))) : null,
+      wa?.groups?.length ? h('span', { class: 'muted small' }, 'נקראות ההודעות של כל מי שבקבוצה. הרשימה עודכנה ' + when(wa.at) + '.')
+        : wa?.loading ? h('span', { class: 'muted small' }, 'טוען את רשימת הקבוצות...')
+        : [h('span', { class: 'muted small' }, wa?.error ? 'רשימת הקבוצות לא נטענה: ' + wa.error : 'רשימת הקבוצות עוד לא הגיעה מהטלפון. במסך הוואטסאפ באפליקציה מפעילים את "סיכומי צ\'אטים" ולוחצים "הרץ עכשיו". בינתיים אפשר להקליד את שם הקבוצה בדיוק כמו בוואטסאפ.'),
+          field('typedGroup', null, null, { 'aria-label': 'שם קבוצה' })]),
     f.kind === 'supplier' ? [field('supplier', 'הספק בחשבוניות', null, { list: 'supplier-names' }), list] : null,
     h('p', { class: 'muted small' }, 'ההודעות, כתובות וקוליות, נשלחות ל-Google Gemini בשירות החינמי: Google עשויה להשתמש בתוכן, ובודקים אנושיים עשויים לקרוא אותו. ב-Drive נשמרים רק הסיכום וציטוטים קצרים. מספרים ארוכים נמחקים מהטקסט לפני השליחה, אבל הקלטות נשלחות כמו שהן.'),
     h('div', { class: 'people-bar' }, h('button', { class: 'primary', onclick: store }, 'שמירה'), h('button', { onclick: () => { ui.personForm = null; render(); } }, 'ביטול'),

@@ -780,3 +780,12 @@ button.person .person-now { display: -webkit-box; -webkit-box-orient: vertical; 
 .person-form { max-width: 560px; }
 .person-form label { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; }
 @media (max-width: 640px) { .pn-tick, .pn-dot { width: 40px; } .pn-tick { height: 40px; } }
+.pf-part { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 16px 0; }
+.pf-part label:not(.check), .pf-part details { width: 100%; margin: 0; }
+.pf-part summary { cursor: pointer; padding: 6px 0; }
+.pf-chosen { display: flex; flex-wrap: wrap; gap: 6px; }
+.pf-chosen .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; padding-inline: 12px 4px; }
+.pf-chosen .x { border: 0; background: none; min-width: 32px; min-height: 32px; padding: 0; font-size: 18px; }
+.pf-groups input[type=search] { width: 100%; }
+.pf-list { max-height: 260px; overflow-y: auto; margin-top: 6px; }
+.person-form .pf-list label { flex-direction: row; align-items: center; gap: 10px; margin: 0; min-height: 44px; }

@@ -146,6 +146,16 @@ class Drive(private val token: String) {
     /** The people picked on the site (people.js), or null when it never saved any. */
     fun people(): JSONObject? = byRole("wa-people", "id,modifiedTime").maxByOrNull { it.optString("modifiedTime") }?.let { JSONObject(String(bytes(it.getString("id")))) }
 
+    /** The names of WhatsApp's groups, for the site to pick from (people.js). */
+    fun saveGroups(groups: List<WhatsAppBackup.Group>) {
+        val body = JSONObject().put("v", 1).put("at", System.currentTimeMillis())
+            .put("groups", JSONArray(groups.map { JSONObject().put("jid", it.jid).put("name", it.name) })).toString().toRequestBody(json)
+        val file = byRole("wa-groups", "id,modifiedTime").maxByOrNull { it.optString("modifiedTime") }?.getString("id")
+        if (file == null) create(JSONObject().put("name", "קבוצות.json").put("parents", JSONArray().put(folder())).put("mimeType", "application/json")
+            .put("appProperties", JSONObject().put("app", APP).put("role", "wa-groups")), body)
+        else run(Request.Builder().url(upload.newBuilder().addPathSegment(file).addQueryParameter("uploadType", "media").addQueryParameter("fields", "id").build()).patch(body))
+    }
+
     /** Each person's summary: the person's id -> the file's. */
     fun summaries(): Map<String, String> = byRole("wa-people-summary", "id,modifiedTime,appProperties").sortedBy { it.optString("modifiedTime") }
         .mapNotNull { f -> props(f)["person"]?.let { it to f.getString("id") } }.toMap()

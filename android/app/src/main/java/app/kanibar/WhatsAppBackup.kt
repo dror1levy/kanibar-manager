@@ -143,22 +143,25 @@ class WhatsAppBackup(private val context: Context) {
         val (full, _) = backupFiles() ?: throw IllegalStateException("no backup")
         val work = File(context.cacheDir, "wa").apply { deleteRecursively(); mkdirs() }
         try {
-            openDb(full, root, work) { db ->
-                val order = if ("sort_timestamp" in columns(db, "chat")) "c.sort_timestamp DESC" else "c._id DESC"
-                db.rawQuery("SELECT j.raw_string, c.subject FROM chat c JOIN jid j ON j._id = c.jid_row_id WHERE j.raw_string LIKE '%@g.us' AND c.subject IS NOT NULL ORDER BY $order", null).use { c ->
-                    buildList { while (c.moveToNext()) c.getString(1).trim().ifBlank { null }?.let { add(Group(c.getString(0), it)) } }
-                }.distinctBy { it.jid }
-            }
+            openDb(full, root, work, ::groupsIn)
         } finally {
             work.deleteRecursively()
         }
     }
 
-    /** [messages]: what was read; [missed]: a nightly addition could not be, and nothing after it was; [unknownGroups]: names not found. */
-    class Said(val messages: List<People.Message>, val missed: Boolean, val unknownGroups: Set<String>)
+    /** The groups in a full copy, the last used first. */
+    private fun groupsIn(db: SQLiteDatabase): List<Group> {
+        val order = if ("sort_timestamp" in columns(db, "chat")) "c.sort_timestamp DESC" else "c._id DESC"
+        return db.rawQuery("SELECT j.raw_string, c.subject FROM chat c JOIN jid j ON j._id = c.jid_row_id WHERE j.raw_string LIKE '%@g.us' AND c.subject IS NOT NULL ORDER BY $order", null).use { c ->
+            buildList { while (c.moveToNext()) c.getString(1).trim().ifBlank { null }?.let { add(Group(c.getString(0), it)) } }
+        }.distinctBy { it.jid }
+    }
+
+    /** [messages]: what was read; [missed]: a nightly addition could not be, and nothing after it was; [unknownGroups]: those not found; [groups]: all there are. */
+    class Said(val messages: List<People.Message>, val missed: Boolean, val unknownGroups: Set<String>, val groups: List<Group>)
 
     /**
-     * The words of the chats with [names] (phone -> name) and in the groups called [groupNames], the owner's own too, each chat
+     * The words of the chats with [names] (phone -> name) and in the groups [groupNames] (each a jid or a name), the owner's own too, each chat
      * from its time in [since] ([People.ofPhone], [People.ofGroup]). For the people tab; nothing of it is kept on the phone.
      */
     fun messages(names: Map<String, String>, groupNames: Set<String>, since: Map<String, Long>): Said = synchronized(LOCK) {
@@ -178,13 +181,13 @@ class WhatsAppBackup(private val context: Context) {
             val known = Known()
             /** Group jid -> its source. */
             val groupOf = HashMap<String, String>()
+            var groups = emptyList<Group>()
             openDb(full, root, work) { db ->
                 val tables = tables(db)
                 if ("jid" !in tables || "chat" !in tables || "message" !in tables) throw WaBackup.BadFile("tables")
                 val media = "message_media" in tables
-                db.rawQuery("SELECT j.raw_string, c.subject FROM chat c JOIN jid j ON j._id = c.jid_row_id WHERE j.raw_string LIKE '%@g.us' AND c.subject IS NOT NULL", null).use { c ->
-                    while (c.moveToNext()) People.groupKey(c.getString(1)).let { if (it in wanted) groupOf[c.getString(0)] = People.ofGroup(it) }
-                }
+                groups = groupsIn(db)
+                for (g in groups) listOf(People.groupKey(g.jid), People.groupKey(g.name)).firstOrNull { it in wanted }?.let { groupOf[g.jid] = People.ofGroup(it) }
                 who(db, tables, people, groupOf.keys, known)
                 val chats = HashMap<Long, String>()
                 for ((row, chat) in known.chats) (known.groupChats[row]?.let(groupOf::get) ?: known.ids[chat.first]?.let(People::ofPhone))?.let { chats[row] = it }
@@ -216,7 +219,7 @@ class WhatsAppBackup(private val context: Context) {
                 }
             }
             val found = groupOf.values.toSet()
-            return Said(out.values.sortedBy { it.at }, missed, wanted.filterKeys { People.ofGroup(it) !in found }.values.toSet())
+            return Said(out.values.sortedBy { it.at }, missed, wanted.filterKeys { People.ofGroup(it) !in found }.values.toSet(), groups)
         } finally {
             work.deleteRecursively()
         }
