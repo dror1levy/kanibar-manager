@@ -64,9 +64,32 @@ or removed in Drive show too). Removing a share is done in Drive.
   more files, or a WhatsApp chat export with its media. Files are read one at a time, and a closed
   page picks up where it stopped. Files that are not invoices are remembered (`data.seenFiles`) so
   they are not read again.
+- **WhatsApp, by itself** (`android/`, `takeInbox`): the Android app reads WhatsApp's encrypted nightly backup
+  on the phone and leaves the chosen contacts' files in Drive; the site imports them. See "The Android app".
 - **By hand**: a photo, a PDF or typed details.
 
 Every document shows where it came from (mail, WhatsApp, shared, link, by hand).
+
+## The Android app
+
+`android/` is Kanibar as one installed app (package `app.kanibar`). It shows the live site in Chrome's engine
+(a Trusted Web Activity: same storage and sign-in as Chrome, so a push updates it with no new APK), and adds what
+a site cannot do: reading WhatsApp's backup, every morning too. The reader was brought over from the owner's other app
+(`invoice-collector`); a fix to one usually belongs in the other.
+
+- **What is read** (`WaBackup`, `WhatsAppBackup`): `msgstore.db.crypt15` and the nightly additions after it,
+  decrypted with the owner's 64-digit key (kept only in the phone, sealed by its keystore). Only PDFs and
+  pictures sent by the contacts picked, to the owner or in groups; the owner's own messages are not read. The
+  decrypted database is deleted right after.
+- **The morning run** (`WhatsAppDailyWorker`, about 8:00): sends new PDFs from the last 60 days. Pictures are
+  only announced, and picked by hand in the WhatsApp screen (`WhatsAppActivity`).
+- **Handing over**: files go to the site's Drive folder with `role=wa-inbox`, `sha256`, and who/when/group as JSON
+  in the description. `takeInbox` (after each sign-in, and from the WhatsApp button outside the app) claims each
+  one (`claim`, `claimAt`; void after a day) so two devices do not read it twice, and adds it to the same import
+  queue as shared files. Then the file becomes the invoice's own (`role=file`), or goes to Drive's bin if it was
+  not an invoice or was here already (`settleInbox`). Reading happens only while the site is open.
+- **Between the two**: the app opens the site with `?app=1` (`&wa=1` after sending); the site's WhatsApp button
+  opens `kanibar://whatsapp`.
 
 ## Reading
 

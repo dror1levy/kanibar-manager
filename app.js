@@ -420,7 +420,7 @@ async function afterSignIn() {
   if (CONFIG.expectedEmail && ui.email.toLowerCase() !== CONFIG.expectedEmail) note(`מחובר כ-${ui.email}, לא כ-${CONFIG.expectedEmail}. מומלץ להתנתק ולהתחבר עם המייל של המסעדה.`);
   await loadDrive();
   render();
-  takeShared().catch((e) => note(e.message));
+  takeShared().then(() => takeInbox()).catch((e) => note(e.message));
   // The employees' app gets the products when they changed (quietly: it is tried again on the next sign-in).
   syncProducts(ui.token, staffProductList()).catch((e) => console.warn('staff products', e));
 }
@@ -1393,6 +1393,7 @@ const sourceName = (i) => i.source === 'whatsapp' ? 'ווטסאפ' + (i.chat ? `
 const sourceKind = (i) => (i.source === 'whatsapp' ? 'wa' : i.shared ? 'share' : i.source === 'manual' || i.source === 'files' ? 'manual' : i.link ? 'link' : 'mail');
 // Line icons, one place. Fixed strings (no user input), so innerHTML is safe; size and colour come from CSS (.ic).
 const ICONS = {
+  whatsapp: '<svg viewBox="0 0 24 24"><path fill="#25D366" d="M12 1.5a10.5 10.5 0 1 1-5.2 19.6L1.5 22.5l1.45-5.1A10.5 10.5 0 0 1 12 1.5z"/><path fill="#fff" transform="translate(5.6 5.6) scale(.53)" d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>',
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>',
   link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
   chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
@@ -1684,6 +1685,11 @@ function header(all) {
   const check = all.filter((i) => i.needsCheck || i.noTaxInvoice || (i.recheck && !i.excluded) || (i.waiting && !i.excluded && !i.dup && !i.early)).length;
   return h('header', {},
     h('div', { class: 'title' }, h('h1', {}, 'ניהול קניבר'), ui.email ? h('span', { class: 'muted' }, ui.email) : null, ui.token ? syncState() : null),
+    // Invoices from WhatsApp: in the Android app its own screen; elsewhere, what the phone already sent.
+    ui.token ? h('div', { class: 'head-actions' },
+      inAndroidApp()
+        ? h('a', { class: 'wa-button', href: WA_SCREEN, title: 'חשבוניות מווטסאפ', 'aria-label': 'חשבוניות מווטסאפ' }, icon('whatsapp'))
+        : h('button', { class: 'wa-button', disabled: !!ui.busy, title: 'חשבוניות שהטלפון העלה מווטסאפ', 'aria-label': 'חשבוניות מווטסאפ', onclick: () => takeInbox(true).catch((e) => note(e.message)) }, icon('whatsapp')),
     // Adding invoices, one menu: the email scan, one invoice by hand, a WhatsApp chat export.
     ui.token ? h('details', { class: 'add-menu' },
       h('summary', { class: 'primary' }, '＋ הוספת חשבוניות'),
@@ -1692,7 +1698,7 @@ function header(all) {
           h('span', { class: 'muted small' }, data.lastScan ? 'נסרק לאחרונה ' + new Date(data.lastScan).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'חשבוניות וקבלות מהמייל')),
         h('button', { onclick: (e) => { e.target.closest('details').open = false; ui.dialog = { inv: newInvoice() }; render(); } }, h('b', {}, icon('clip'), 'הוספה ידנית'), h('span', { class: 'muted small' }, 'קובץ או צילום של חשבונית. אפשר לבחור כמה קבצים יחד')),
         h('label', { class: 'menu-item' }, h('b', {}, icon('chat'), "ייבוא צ'אט מווטסאפ"), h('span', { class: 'muted small' }, 'קובץ zip שיוצא מווטסאפ עם המדיה. קבצים שכבר יובאו מדלגים עליהם'),
-          h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, onchange: (e) => { e.target.closest('details').open = false; importFiles([...e.target.files]); } })))) : null,
+          h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, onchange: (e) => { e.target.closest('details').open = false; importFiles([...e.target.files]); } })))) : null) : null,
     data.invoices.length ? h('nav', {},
       [['summary', 'סיכום לפי קטגוריה'], ['fixed', 'הוצאות קבועות'], ['list', ['חשבוניות', check ? h('span', { class: 'tab-badge', title: 'חשבוניות לבדיקה' }, check) : null]], ['income', 'פלטפורמות'], ['suppliers', 'ספקים'], ['products', 'מוצרים'], ['meat', 'בשר ועוף'], ['settings', '⚙ הגדרות']]
         .map(([id, label]) => h('button', { class: ui.tab === id || (id === 'list' && ['check', 'skipped', 'deleted'].includes(ui.tab)) || (id === 'suppliers' && ui.tab === 'grid') ? 'tab on' : 'tab', onclick: () => { if (ui.tab !== id) Object.assign(ui, { supProduct: null, supPick: null, supMeasure: null, supSel: null });
@@ -3894,6 +3900,7 @@ async function waitingImport() {
   const r = await (await caches.open('kanibar-share')).match('wa-queue');
   const q = r ? JSON.parse(await r.text()) : [];
   const wa = q.some((x) => (x.src ?? 'whatsapp') === 'whatsapp');
+  if (!q.length && OPENED.has('wa')) ui.message = { text: 'הקבצים מווטסאפ הועלו. לחץ כאן כדי לקרוא אותם.', kind: 'ok' };
   if (q.length) ui.message = { text: `${q.length} קבצים${wa ? ' מווטסאפ' : ''} מחכים לייבוא. לחץ כאן כדי להמשיך.`, kind: 'ok' };
 }
 /** Files chosen here, not shared to the app: a WhatsApp chat export (on the computer), or several invoice files
@@ -3931,10 +3938,75 @@ async function takeShared() {
   await importQueue(cache);
 }
 
+// Files the Android app (android/) took out of WhatsApp's backup on the phone and left in Drive, role=wa-inbox: they
+// join the import queue here. The app opens the site with ?app=1 (and &wa=1 when it just sent files).
+const OPENED = new URLSearchParams(location.search);
+if (OPENED.has('app')) {
+  sessionStorage.setItem('kanibar-app', '1');
+  history.replaceState(null, '', location.pathname);
+}
+const inAndroidApp = () => sessionStorage.getItem('kanibar-app') === '1';
+const WA_SCREEN = 'intent://whatsapp#Intent;scheme=kanibar;package=app.kanibar;end';
+const CLAIM = 24 * 3600 * 1000;
+
+/** A file of the inbox once it was dealt with: an invoice's own file if one uses it, otherwise to Drive's bin (the
+ *  original stays in WhatsApp on the phone). */
+async function settleInbox(id) {
+  const used = data.invoices.some((i) => i.driveId === id);
+  await drive(`${DRIVE}/${id}?fields=id`, json('PATCH', used ? { appProperties: { role: 'file', claim: null, claimAt: null } } : { trashed: true }));
+}
+/** Moves what waits in Drive to this device's import queue and reads it. Each file is claimed first, so the phone and
+ *  the computer, both open, do not read it twice; a claim older than a day (a device that never finished) is void.
+ *  `asked`: the WhatsApp button, which gets an answer when there is nothing too. */
+async function takeInbox(asked = false) {
+  if (!ui.token || ui.busy || !('caches' in window)) return;
+  const files = await withToken(() => driveList(`appProperties has { key='app' and value='${APP}' } and appProperties has { key='role' and value='wa-inbox' } and trashed=false`, 'id,name,mimeType,description,appProperties'));
+  if (ui.busy) return;
+  const cache = await caches.open('kanibar-share');
+  const old = await cache.match('wa-queue');
+  const queue = old ? JSON.parse(await old.text()) : [];
+  const known = new Set([...data.invoices.map((i) => i.sha256), ...Object.keys(data.seenFiles ?? {})].filter(Boolean));
+  const mine = files.filter((f) => { const p = f.appProperties; return !p.claim || p.claim === SESSION || Date.now() - +p.claimAt > CLAIM; });
+  let already = 0, taken = 0, failed = 0;
+  if (mine.length) { ui.busy = { text: 'מוריד את הקבצים מווטסאפ...', done: 0, total: mine.length }; render(); }
+  for (const f of mine) {
+    const sha = f.appProperties.sha256;
+    try {
+      if (known.has(sha)) { already++; await settleInbox(f.id); }
+      else if (!queue.some((q) => q.sha === sha)) {
+        await drive(`${DRIVE}/${f.id}?fields=id`, json('PATCH', { appProperties: { claim: SESSION, claimAt: String(Date.now()) } }));
+        const r = await fetch(`${DRIVE}/${f.id}?alt=media`, { headers: { Authorization: 'Bearer ' + ui.token } });
+        if (!r.ok) throw new Error(`Drive ${r.status}`);
+        await cache.put('wa/' + sha, new Response(await r.blob(), { headers: { 'Content-Type': f.mimeType } }));
+        let about = {};
+        try { about = JSON.parse(f.description ?? '{}'); } catch { /* only who and when */ }
+        const at = about.at ? new Date(about.at) : null, two = (n) => String(n).padStart(2, '0');
+        queue.push({ sha, inbox: f.id, name: f.name, chat: about.group ?? null, sender: about.sender ?? null, caption: null,
+          date: at ? `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}` : null, time: at ? `${two(at.getHours())}:${two(at.getMinutes())}` : null });
+        await cache.put('wa-queue', new Response(JSON.stringify(queue)));
+        taken++;
+      }
+    } catch (e) { failed++; console.warn('wa-inbox', f.name, e); }
+    if (ui.busy) ui.busy.done++;
+    render();
+  }
+  if (mine.length) { ui.busy = null; render(); }
+  if (queue.length) {
+    if (already) ui.waStats = { skipped: 0, already };
+    if (taken) ui.waNotes = { 0: 'הטלפון העלה אותם ל-Drive מתוך הגיבוי של ווטסאפ', 1: 'אין זיפ: הקבצים הגיעו אחד-אחד', 2: `${queue.length} לקריאה` };
+    await importQueue(cache);
+    if (failed) note(`${ui.message?.text ?? ''} ${failed} קבצים מווטסאפ לא ירדו מ-Drive, וינסו שוב בפתיחה הבאה.`.trim());
+  } else if (failed) note(`${failed} קבצים מווטסאפ לא ירדו מ-Drive. ננסה שוב בפתיחה הבאה.`);
+  else if (asked || (already && OPENED.has('wa'))) {
+    const others = files.length - mine.length;
+    note(others ? `${others} קבצים מווטסאפ נקראים עכשיו במכשיר אחר.` : already ? 'הקבצים מווטסאפ כבר באפליקציה.' : inAndroidApp() ? 'אין קבצים חדשים מווטסאפ.' : 'אין קבצים חדשים מווטסאפ. הטלפון מעלה אותם כל בוקר, או מכפתור הווטסאפ באפליקציה בטלפון.', 'ok');
+  }
+}
+
 /** The same document already here: same supplier, type, number, day and total. The total is part of it on purpose: the
  *  number alone is not trusted, and two purchases from one place on one day differ in number or in amount. */
 function sameDoc(x, i) {
-  const digits = (v) => String(v ?? '').replace(/D/g, '');
+  const digits = (v) => String(v ?? '').replace(/\D/g, '');
   return i.status === 'ok' && x.status === 'ok' && !!digits(x.number) && digits(x.number) === digits(i.number)
     && x.total != null && i.total != null && Math.round(x.total * 100) === Math.round(i.total * 100)
     && !!x.date && x.date === i.date && (x.docType ?? '') === (i.docType ?? '')
@@ -3988,6 +4060,7 @@ async function importQueue(cache) {
   const queue = JSON.parse(await r.text());
   const stats = { added: 0, not: 0, failed: 0, skipped: 0, already: 0, ...(ui.waStats ?? {}) };
   ui.waStats = null;
+  const notes = ui.waNotes;
   ui.waNotes = null;
   if (!queue.length) {
     await cache.delete('wa-queue');
@@ -3995,7 +4068,7 @@ async function importQueue(cache) {
   }
   const wa = queue.some((q) => (q.src ?? 'whatsapp') === 'whatsapp');
   const text = `${wa ? `מייבא מווטסאפ${queue[0].chat ? ` (${queue[0].chat})` : ''}` : 'מייבא את הקבצים'}: קורא כל קובץ, אחד בכל פעם`;
-  ui.busy = { import: true, steps: { at: 3, notes: ui.waNotes ?? { 0: 'הושלם כשהקובץ שותף, בפתיחה קודמת של האפליקציה', 1: 'הושלם בפתיחה קודמת', 2: 'הושלם בפתיחה קודמת: הקבצים שנמצאו מחכים כאן לקריאה' } }, text, done: 0, total: queue.length, hint: 'השאר את האפליקציה פתוחה: המסך נשאר דולק עד שהייבוא נגמר. אם היא תיסגר, הייבוא ייעצר וימשיך מאותו קובץ כשתפתח אותה שוב.' };
+  ui.busy = { import: true, steps: { at: 3, notes: notes ?? { 0: 'הושלם כשהקובץ שותף, בפתיחה קודמת של האפליקציה', 1: 'הושלם בפתיחה קודמת', 2: 'הושלם בפתיחה קודמת: הקבצים שנמצאו מחכים כאן לקריאה' } }, text, done: 0, total: queue.length, hint: 'השאר את האפליקציה פתוחה: המסך נשאר דולק עד שהייבוא נגמר. אם היא תיסגר, הייבוא ייעצר וימשיך מאותו קובץ כשתפתח אותה שוב.' };
   ui.message = null;
   // A phone stops a page it does not show (the app closed, or the screen off): the screen stays on while importing.
   let lock = null;
@@ -4036,6 +4109,7 @@ async function importQueue(cache) {
         // A failed save (a token that ran out mid-import, a Drive hiccup) is tried again; if it still fails the file stays in
         // the cache, the invoice is flagged, and the summary says so, so the file can be saved when the invoice is opened.
         let driveId = null;
+        if (q.inbox) driveId = q.inbox; // came through Drive: that file is the one kept
         for (let t = 0; t < 3 && !driveId; t++) {
           driveId = await withToken(() => uploadFile(q.name, type, bytes, { role: 'file' })).catch(() => null);
           if (!driveId && t < 2) await sleep(4000 * (t + 1));
@@ -4048,6 +4122,7 @@ async function importQueue(cache) {
         if (x.status === 'error') stats.failed++; else stats.added++;
       }
     }
+    if (q.inbox) await withToken(() => settleInbox(q.inbox)).catch((e) => console.warn('wa-inbox', e)); // left there, the next look settles it
     queue.shift();
     if (!keepFile) await cache.delete('wa/' + q.sha);
     await cache.put('wa-queue', new Response(JSON.stringify(queue)));

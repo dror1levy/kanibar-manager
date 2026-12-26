@@ -32,6 +32,13 @@ admin app and offers no install. The source stays in `staff/` here. After changi
 `.nojekyll`), commit and push there, and poll `https://dror1levy.github.io/kanibar-staff/?x=RANDOM`. Its server URL is
 written in `staff/staff.js` (`API`), not imported from `config.js`, so the copy stands alone.
 
+**The Android app** (`android/`) shows the live site, so a push is enough unless `android/` itself changed. Then:
+raise `versionCode` in `android/app/build.gradle.kts`, run `./gradlew testDebugUnitTest assembleDebug` in `android/`
+(needs `android/local.properties` with `sdk.dir`), and `adb install -r` the APK with the phone unlocked (it asks on
+screen). It is signed with this computer's debug key; that key's SHA-256 is in `dror1levy.github.io`'s
+`.well-known/assetlinks.json` (no address bar) and its SHA-1 in the Android OAuth client of the `kanibar-invoices`
+project (Drive). Another key breaks both.
+
 ## Test a UI change before pushing
 
 Serve the folder:

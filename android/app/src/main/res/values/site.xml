@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="site_url" translatable="false">https://dror1levy.github.io/kanibar-manager/?app=1</string>
+    <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://dror1levy.github.io\"}}]</string>
+    <!-- The same as share_target in manifest.webmanifest, with the whole address. -->
+    <string name="share_target" translatable="false">{\"action\":\"https://dror1levy.github.io/kanibar-manager/share\",\"method\":\"POST\",\"enctype\":\"multipart/form-data\",\"params\":{\"files\":[{\"name\":\"file\",\"accept\":[\"image/*\",\"application/pdf\",\"application/zip\",\"application/x-zip-compressed\",\"application/octet-stream\",\"text/plain\"]}]}}</string>
+</resources>

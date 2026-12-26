@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ק of the app's icon, in one colour as notifications want. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M6,4h13v4l-3,5.5v2.5h-3.5v-3.5l3,-5v-0.5H6zM6,9.5h3.2V21H6z" />
+</vector>

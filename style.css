@@ -472,6 +472,10 @@ label.button { display: inline-flex; align-items: center; cursor: pointer; borde
 .sub-tabs button.on { background: var(--bg); border-color: var(--line); color: var(--text); font-weight: 600; box-shadow: inset 0 2px 0 var(--accent); }
 .tab-count { margin-inline-start: 6px; color: var(--muted); font-size: 12px; font-weight: 400; }
 /* The add menu in the header: one button, the ways to add invoices under it */
+.head-actions { display: flex; align-items: center; gap: 8px; }
+.wa-button { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; font-size: 24px; cursor: pointer; }
+.wa-button .ic { margin: 0; vertical-align: 0; }
+.wa-button:disabled { opacity: .5; cursor: default; }
 .add-menu { position: relative; }
 .add-menu > summary { list-style: none; cursor: pointer; border-radius: 8px; padding: 7px 14px; background: var(--accent); color: #fff; font-weight: 600; user-select: none; }
 .add-menu > summary::-webkit-details-marker { display: none; }

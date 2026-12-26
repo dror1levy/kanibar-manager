@@ -36,6 +36,7 @@ the data is kept.
 | `sw.js`, `manifest.webmanifest` | The installed app and the Android share target |
 | `staffadmin.js` | The admin app's card for the employees' app: links, managers, and sending the products |
 | `staff/` | The employees' app (PWA): shifts, shortages, requests and improvement suggestions, tasks |
+| `android/` | The Android app: the site as an app, and invoices from WhatsApp's backup |
 | `cloud/` | The server function that downloads invoices from email links |
 | `cloud/staff/` | The employees' app's server (Firestore), with its tests |
 | `docs/SPEC.md` | How it works and how the data is kept |
