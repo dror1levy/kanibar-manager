@@ -31,6 +31,8 @@ nav { flex-basis: 100%; display: flex; gap: 4px; border-bottom: 1px solid var(--
 .msg { display: flex; justify-content: space-between; align-items: center; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; }
 .msg.error { background: #fdecea; color: var(--warn); }
 .msg.ok { background: #e7f4ec; color: var(--ok); }
+.msg { gap: 10px; }
+.msg-text { flex: 1; }
 .msg .x { border: 0; background: none; font-size: 18px; color: inherit; padding: 0 6px; }
 .bar, .share { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 8px 0; }
 .bar > div, .share > div { height: 100%; background: var(--accent); }

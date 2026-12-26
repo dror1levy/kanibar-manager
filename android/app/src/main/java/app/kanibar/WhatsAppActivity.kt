@@ -89,9 +89,9 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 
-/** Opens the site and has it take what waits in Drive (`wa=1`, app.js takeInbox). */
-fun siteIntent(context: Context): Intent =
-    Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(R.string.site_url) + "&wa=1"))
+/** Opens the site; after files were [sent], it is told to take them from Drive (`wa=1`, app.js takeInbox). */
+fun siteIntent(context: Context, sent: Boolean): Intent =
+    Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(R.string.site_url) + if (sent) "&wa=1" else ""))
         .setClassName(context, "com.google.androidbrowserhelper.trusted.LauncherActivity")
 
 /** Invoices from chosen WhatsApp contacts and groups: setting up, reading the backup, choosing files and sending them to the site. */
@@ -104,7 +104,7 @@ class WhatsAppActivity : ComponentActivity() {
             MaterialTheme(lightColorScheme(primary = brand, primaryContainer = Color(0xFFF7E3D9), onPrimaryContainer = Color(0xFF4A1D0A), background = colorResource(R.color.page), surface = Color.White, secondary = brand)) {
                 // Hebrew only, whatever the phone's language.
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    WhatsAppScreen(onBack = ::finish, onSite = { startActivity(siteIntent(this)); finish() })
+                    WhatsAppScreen(onBack = ::finish, onSite = { sent -> startActivity(siteIntent(this, sent)); finish() })
                 }
             }
         }
@@ -118,7 +118,7 @@ private fun timeText(ms: Long) = at(ms).let { ltr("${it.dayOfMonth}.${it.monthVa
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
+private fun WhatsAppScreen(onBack: () -> Unit, onSite: (sent: Boolean) -> Unit) {
     val context = LocalContext.current
     val wa = remember { WhatsAppBackup(context.applicationContext) }
     val scope = rememberCoroutineScope()
@@ -228,7 +228,7 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
             }
             busy = null
             look()
-            if (r.getOrNull()?.failed == 0) onSite()
+            if (r.getOrNull()?.failed == 0) onSite(true)
         }
     }
 
@@ -256,7 +256,7 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
             said?.let { item {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(it, Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = onSite) { Text(stringResource(R.string.wa_open_site)) }
+                    TextButton(onClick = { onSite(false) }) { Text(stringResource(R.string.wa_open_site)) }
                 }
             } }
             busy?.let { item { Column { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(it, style = MaterialTheme.typography.bodySmall) } } }

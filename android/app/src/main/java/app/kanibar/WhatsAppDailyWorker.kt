@@ -120,7 +120,7 @@ class WhatsAppDailyWorker(context: Context, params: WorkerParameters) : Coroutin
             ) return
             val nm = context.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.wa_auto_channel), NotificationManager.IMPORTANCE_DEFAULT))
-            val target = if (toSite) siteIntent(context) else Intent(context, WhatsAppActivity::class.java)
+            val target = if (toSite) siteIntent(context, sent = true) else Intent(context, WhatsAppActivity::class.java)
             val open = PendingIntent.getActivity(context, if (toSite) 1 else 0, target, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(
                 1,

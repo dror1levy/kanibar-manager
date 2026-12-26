@@ -421,7 +421,7 @@ async function afterSignIn() {
   if (CONFIG.expectedEmail && ui.email.toLowerCase() !== CONFIG.expectedEmail) note(`מחובר כ-${ui.email}, לא כ-${CONFIG.expectedEmail}. מומלץ להתנתק ולהתחבר עם המייל של המסעדה.`);
   await loadDrive();
   render();
-  takeShared().then(() => takeInbox()).catch((e) => note(e.message));
+  takeShared().then(() => { const asked = !!ui.askInbox; ui.askInbox = false; return takeInbox(asked); }).catch((e) => note(e.message));
   // The employees' app gets the products when they changed (quietly: it is tried again on the next sign-in).
   syncProducts(ui.token, staffProductList()).catch((e) => console.warn('staff products', e));
 }
@@ -1634,7 +1634,8 @@ function render() {
   const pageY = window.scrollY;
   root.replaceChildren(...[
     header(all),
-    ui.message ? h('div', { class: `msg ${ui.message.kind}` }, ui.message.text, h('button', { class: 'x', onclick: () => { ui.message = null; render(); } }, '×')) : null,
+    ui.message ? h('div', { class: `msg ${ui.message.kind}` }, h('span', { class: 'msg-text' }, ui.message.text),
+      ui.message.go ? h('button', { class: 'primary', onclick: ui.message.go }, 'קרא עכשיו') : null, h('button', { class: 'x', 'aria-label': 'סגירה', onclick: () => { ui.message = null; render(); } }, '×')) : null,
     ui.busy ? progress() : null,
     elsewhere(),
     !ui.token ? signInCard() : null,
@@ -3901,8 +3902,15 @@ async function waitingImport() {
   const r = await (await caches.open('kanibar-share')).match('wa-queue');
   const q = r ? JSON.parse(await r.text()) : [];
   const wa = q.some((x) => (x.src ?? 'whatsapp') === 'whatsapp');
-  if (!q.length && OPENED.has('wa')) ui.message = { text: 'הקבצים מווטסאפ הועלו. לחץ כאן כדי לקרוא אותם.', kind: 'ok' };
-  if (q.length) ui.message = { text: `${q.length} קבצים${wa ? ' מווטסאפ' : ''} מחכים לייבוא. לחץ כאן כדי להמשיך.`, kind: 'ok' };
+  if (!q.length && OPENED.has('wa')) ui.message = { text: 'קבצים מווטסאפ הועלו ומחכים לקריאה.', kind: 'ok', go: readWaiting };
+  if (q.length) ui.message = { text: `${q.length} קבצים${wa ? ' מווטסאפ' : ''} מחכים לייבוא.`, kind: 'ok', go: readWaiting };
+}
+/** The button of that message: renews the sign-in, and what waits is read after it (afterSignIn). */
+function readWaiting() {
+  ui.message = { text: 'מתחבר ובודק מה מחכה...', kind: 'ok' };
+  if (tokenFresh() && !ui.stale) takeShared().then(() => takeInbox(true)).catch((e) => note(e.message));
+  else { ui.askInbox = true; renew().catch((e) => note(e.message)); }
+  render();
 }
 /** Files chosen here, not shared to the app: a WhatsApp chat export (on the computer), or several invoice files
  *  picked in "הוספת חשבוניות". Both are queued and read one by one, exactly like files shared to the phone's app. */
@@ -3998,9 +4006,10 @@ async function takeInbox(asked = false) {
     await importQueue(cache);
     if (failed) note(`${ui.message?.text ?? ''} ${failed} קבצים מווטסאפ לא ירדו מ-Drive, וינסו שוב בפתיחה הבאה.`.trim());
   } else if (failed) note(`${failed} קבצים מווטסאפ לא ירדו מ-Drive. ננסה שוב בפתיחה הבאה.`);
-  else if (asked || (already && OPENED.has('wa'))) {
+  else if (asked || OPENED.has('wa')) {
+    OPENED.delete('wa'); // said once, not after every renewal
     const others = files.length - mine.length;
-    note(others ? `${others} קבצים מווטסאפ נקראים עכשיו במכשיר אחר.` : already ? 'הקבצים מווטסאפ כבר באפליקציה.' : inAndroidApp() ? 'אין קבצים חדשים מווטסאפ.' : 'אין קבצים חדשים מווטסאפ. הטלפון מעלה אותם כל בוקר, או מכפתור הווטסאפ באפליקציה בטלפון.', 'ok');
+    note(others ? `${others} קבצים מווטסאפ נקראים עכשיו במכשיר אחר.` : already ? 'הקבצים מווטסאפ כבר באפליקציה.' : inAndroidApp() ? 'לא הועלו קבצים חדשים מווטסאפ. תמונות שמחכות לבחירה נמצאות במסך הווטסאפ.' : 'אין קבצים חדשים מווטסאפ. הטלפון מעלה אותם כל בוקר, או מכפתור הווטסאפ באפליקציה בטלפון.', 'ok');
   }
 }
 
