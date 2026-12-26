@@ -17,6 +17,7 @@ work is in the modules it loads, and the table in `README.md` says which file ho
 | מוצרים | Every supplier's products together, merged by the owner's names: a comparison of chosen products (quantity and price over time), then the products table. A click on a product shows it alone, in the same place |
 | בשר ועוף | A POS items report (דוח פריטים, xlsx) uploaded here, turned into kilos sold by the owner's grams per dish (`meat.js`), against the kilos bought in the same dates. See Meat below |
 | אנשים | What the WhatsApp chats with the people the owner adds (employee, supplier, partner, other) ask for: his to do, waiting for them, updates; orders as lists to tick; a page for each person with the owner's own notes. See People below |
+| שכר | Wages: what each employee is owed, the hours not paid yet, and every payment with the hours it covered. See Wages below |
 | לבדיקה | Settings (the business's names and ID numbers, supplier names, agreements) and the documents that need a decision |
 
 **The invoices tab on a phone** (640px and narrower, `onPhone`; styles under `body.ph`): a list instead of the table, grouped by
@@ -191,6 +192,23 @@ use the content and people may read it: everyone's chats go to the free Gemini).
 - **The prompt** is `people.json`, fetched from the site (a copy is built into the app): raise its `v` with every change.
 - Nothing of this goes to the employees' app. Deleting a card moves its summary and media to Drive's bin.
 
+## Wages (שכר)
+
+Asked by the owner on 2026-12-26: some employees are paid weekly, some every two weeks, some irregularly, and he wants to
+know which hours each payment covered and how much it was. The rules are in `pay.js`, the screen in `paytab.js`. Names,
+rates and payments are only in `data.pay` (Drive), never in the code; the employees' app and its server know nothing of them.
+
+- **Hours** (`pay.work`): by hand (a day with its times, or several days with a total), or by themselves from the shifts of
+  the employees' app (`takeShifts`): when the tab opens, for employees linked to that app, only days that are over, from the
+  day the employee is followed (`since`). These are the *planned* hours; the owner corrects them, and then they are no longer
+  overwritten. A shift changed or removed in the schedule changes here while unpaid and untouched; one removed here stays
+  removed (`off`). The link is a hash of the employee's key, never the key itself.
+- **Rates** (`rates`: date → ₪ an hour from that date): hours × rate and nothing more. No overtime, breaks, travel or tax.
+- **A payment** (`pay.paid`) covers the hours ticked and keeps a copy of them with their rate (`lines`), so later changes
+  never alter it. With no hours it is an advance. Paid less or more than due: the rest carries to the next payment, or, by
+  the owner's choice, is closed (`close`). Hours with no rate: the sum is typed, and nothing carries.
+- **Time to pay:** when the oldest unpaid day is as old as the employee's interval (`every`: 7, 14, 30; 0 is irregular, never marked).
+
 ## Reading
 
 `reader.js` sends the file to Gemini through Google AI Studio with the owner's key (kept in
@@ -328,6 +346,7 @@ with its SHA-256 so the same file is never added twice.
 | `salesReports`, `dishRules`, `meatProducts` | The meat tab: the uploaded items reports (by `from_to_branch`, rows only), the owner's grams for dishes the rules do not know (by `dishKey`), and what each bought product counts as (by product id: `kind`, and `kgPer` for one sold by the unit) |
 | `bunProducts` | The bakery's products: what each counts as (`mini`/`large`/`ciabatta`/`none`) and `per`, buns in one unit |
 | `people` | The people tab: who was added, the owner's notes and what was ticked off (the summaries are files of their own) |
+| `pay` | The wages tab: `people` (name, interval, rates, `since`), `work` (hours) and `paid` (payments), each a map by id |
 | `reports` | By report (`2026-11`): `filed`, the time the owner marked it as filed |
 | `scanned`, `noteSenders`, `seenFiles`, `lastScan` | What the scans already went through |
 

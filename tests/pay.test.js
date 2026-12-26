@@ -1,0 +1,105 @@
+// The rules of the wages tab, with invented people and sums: deno test tests/
+import { clashes, emptyPay, firstWeek, hoursOf, payable, payments, rateOn, standing, sundayOf, takeShifts, typedNumber, unpaid } from '../pay.js';
+
+const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
+const TODAY = '2026-03-20'; // a Friday
+/** One person at 40 an hour with a day of 8 hours on each of [dates]. */
+function one(...dates) {
+  const pay = emptyPay();
+  pay.people.a = { name: 'א', every: 7, rates: { '2026-03-01': 40 }, since: '2026-03-01', staff: 'ha' };
+  for (const d of dates) pay.work['w' + d.slice(8)] = { person: 'a', date: d, hours: 8 };
+  return pay;
+}
+const pays = (pay, id, date, amount, ids, more = {}) => { pay.paid[id] = { person: 'a', date, at: 1, amount, lines: payable(pay, 'a').filter((l) => ids.includes(l.id)), ...more }; };
+
+Deno.test('hours, past midnight too, and numbers as typed', () => {
+  same([hoursOf('10:00', '16:00'), hoursOf('16:00', '00:30'), hoursOf('09:20', '10:00'), hoursOf('10:00', ''), hoursOf('10:00', '10:00')], [6, 8.5, 0.67, null, null]);
+  same(['1,250.5', '₪ 40', '', 'x', '-5', '12.'].map(typedNumber), [1250.5, 40, null, null, null, null]);
+});
+Deno.test('a payment covers the hours ticked, and the rest stay unpaid', () => {
+  const pay = one('2026-03-15', '2026-03-16', '2026-03-17');
+  same([standing(pay, 'a', TODAY).hours, standing(pay, 'a', TODAY).owed], [24, 960]);
+  pays(pay, 'p', '2026-03-18', 640, ['w15', 'w16']);
+  const s = standing(pay, 'a', TODAY);
+  same([s.lines.map((l) => l.id), s.owed, s.carry], [['w17'], 320, 0]);
+});
+Deno.test('a new rate counts from its day, and never changes what was paid', () => {
+  const pay = one('2026-03-15', '2026-03-16', '2026-03-17');
+  pays(pay, 'p', '2026-03-16', 320, ['w15']);
+  pay.people.a.rates['2026-03-17'] = 50;
+  same([standing(pay, 'a', TODAY).owed, payments(pay, 'a')[0].due], [320 + 400, 320]);
+  pay.people.a.rates = { '2026-03-01': 99 };
+  same(payments(pay, 'a')[0].due, 320);
+  same(rateOn({ rates: { '2026-03-10': 40 } }, '2026-03-01'), 40);
+  same(rateOn({}, '2026-03-01'), null);
+});
+Deno.test('paid less is still owed, paid more is an advance, and a closed payment carries nothing', () => {
+  const pay = one('2026-03-15', '2026-03-16');
+  pays(pay, 'p', '2026-03-15', 300, ['w15']);
+  same(standing(pay, 'a', TODAY).owed, 340);
+  pays(pay, 'adv', '2026-03-16', 500, []);
+  same([standing(pay, 'a', TODAY).carry, standing(pay, 'a', TODAY).owed], [-480, -160]);
+  pays(pay, 'q', '2026-03-17', 0, ['w16'], { close: true });
+  same([payments(pay, 'a').at(-1).before, standing(pay, 'a', TODAY).owed], [-480, 0]);
+});
+Deno.test('no rate: hours are followed, nothing is invented', () => {
+  const pay = one('2026-03-15', '2026-03-16'); pay.people.a.rates = {};
+  same(standing(pay, 'a', TODAY).owed, null);
+  pays(pay, 'p', '2026-03-16', 700, ['w15', 'w16']);
+  same([standing(pay, 'a', TODAY).owed, standing(pay, 'a', TODAY).carry], [0, 0]);
+});
+Deno.test('time to pay: by the oldest unpaid day', () => {
+  const pay = one('2026-03-13');
+  same(standing(pay, 'a', '2026-03-19').late, false);
+  same(standing(pay, 'a', TODAY).late, true);
+  pay.people.a.every = 0;
+  same(standing(pay, 'a', TODAY).late, false);
+});
+Deno.test('editing a payment keeps its hours at their rate, and offers the unpaid ones', () => {
+  const pay = one('2026-03-15', '2026-03-16');
+  pays(pay, 'p', '2026-03-16', 320, ['w15']);
+  pay.people.a.rates = { '2026-03-01': 60 };
+  same(payable(pay, 'a', 'p').map((l) => [l.id, l.rate]), [['w15', 40], ['w16', 60]]);
+});
+Deno.test('hours written twice are noticed, paid ones too, but not two shifts of a day', () => {
+  const pay = one('2026-03-15');
+  pays(pay, 'p', '2026-03-16', 320, ['w15']);
+  same(clashes(pay, { person: 'a', date: '2026-03-14', end: '2026-03-20', hours: 40 }).length, 1);
+  same(clashes(pay, { person: 'b', date: '2026-03-15', hours: 4 }).length, 0);
+  pay.work.m = { person: 'a', date: '2026-03-18', from: '10:00', to: '16:00', hours: 6 };
+  same(clashes(pay, { person: 'a', date: '2026-03-18', from: '16:00', to: '23:30', hours: 7.5 }).length, 0);
+  same(clashes(pay, { person: 'a', date: '2026-03-18', from: '15:00', to: '23:30', hours: 8.5 }).length, 1);
+  same(clashes(pay, { person: 'a', date: '2026-03-18', from: '10:00', to: '16:00', hours: 6 }, 'm').length, 0);
+});
+
+const week = (sunday, shifts) => ({ week: sunday, days: Array.from({ length: 7 }, (_, i) => {
+  const date = `2026-03-${String(+sunday.slice(8) + i).padStart(2, '0')}`;
+  return { date, slots: Object.fromEntries(['morning', 'evening'].map((s) => [s, { staff: shifts.filter((x) => x[0] === date && x[1] === s).map(([, , from, to, key = 'ha']) => ({ key, from, to })) }])) };
+}) });
+Deno.test('shifts of the schedule come in once, only days that are over, and only for whom they are', () => {
+  const pay = one(), w = week('2026-03-15', [['2026-03-16', 'morning', '10:00', '16:00'], ['2026-03-16', 'evening', '16:00', '00:30'], ['2026-03-17', 'morning', '10:00', '16:00', 'hb'], ['2026-03-20', 'morning', '10:00', '16:00'], ['2026-03-18', 'morning', '10:00', '']]);
+  same(takeShifts(pay, [w], TODAY), true);
+  same(unpaid(pay, 'a').map((l) => l.hours), [6, 8.5]);
+  same(takeShifts(pay, [w], TODAY), false);
+  pay.people.a.since = '2026-03-17';
+  same(takeShifts(emptyPay(), [w], TODAY), false);
+});
+Deno.test('a shift changed later is changed here, unless it was paid, edited or removed by hand', () => {
+  const pay = one(), at = (from) => week('2026-03-15', ['15', '16', '17', '18'].map((d) => ['2026-03-' + d, 'morning', from, '16:00']));
+  takeShifts(pay, [at('10:00')], TODAY);
+  const id = (d) => `s-a-2026-03-${d}-morning`;
+  pays(pay, 'p', '2026-03-19', 240, [id(15)]);
+  Object.assign(pay.work[id(16)], { hours: 5, edited: true });
+  pay.work[id(17)].off = true;
+  takeShifts(pay, [at('12:00')], TODAY);
+  same(['15', '16', '17', '18'].map((d) => pay.work[id(d)].hours), [6, 5, 6, 4]);
+  takeShifts(pay, [week('2026-03-15', [])], TODAY);
+  same(unpaid(pay, 'a').map((l) => l.id), [id(16)]);
+  same(payments(pay, 'a')[0].lines[0].hours, 6);
+});
+Deno.test('the weeks asked for', () => {
+  same(sundayOf(TODAY), '2026-03-15');
+  same(firstWeek({ since: '2026-03-04' }, TODAY), '2026-03-01');
+  same(firstWeek({ since: '2025-12-01', synced: '2026-03-15' }, TODAY), '2026-02-08');
+  same(firstWeek({ since: '2020-01-01' }, TODAY), '2025-03-23');
+});
