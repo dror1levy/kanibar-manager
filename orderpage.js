@@ -2,7 +2,7 @@
 // by dragging or by a press, and sending each supplier what is theirs. The suppliers and categories are the owner's own, in `data.orderPlaces`.
 
 import { h, norm, uid } from './dom.js';
-import { orderText, placeOf } from './orders.js';
+import { orderText, placeOf, quantity, stepped } from './orders.js';
 import { waPhone } from './peoplesync.js';
 import { data, render, ui } from './state.js';
 import { save } from './store.js';
@@ -14,23 +14,37 @@ const keep = () => { save(); render(); };
 /** Leaves nothing of the last order open. */
 export const freshOrder = () => { over(); ui.orderLeft = false; ui.orderPick = null; ui.orderSaid = null; };
 
-/** `on`: whether a product is ticked. `mark(rows, yes)`: ticks. `remove(row, yes)`: takes off the list, or back. `rename(row, name)`: another name, '' for the message's. `head`, `tools`, `below`: what people.js puts around. */
-export function orderBoard({ o, on, mark, remove, rename, closed, head, tools, below, gone }) {
+/** `on`: whether a product is ticked. `mark(rows, yes)`: ticks. `remove(row, yes)`: takes off the list, or back. `rename(row, name)`: another name, '' for the message's. `amount(row, text, quiet)`: how much of it. `head`, `tools`, `below`: what people.js puts around. */
+export function orderBoard({ o, on, mark, remove, rename, amount, closed, head, tools, below, gone }) {
   if (ui.placeForm) return h('div', { class: 'people po' }, placeForm(o));
   const all = places(), at = (r, g) => placeOf(r.name, g.name, all, data.productPlace, norm(r.name)), pick = ui.orderPick;
   const rows = o.groups.flatMap((g) => g.rows.map((r) => ({ r, g, place: at(r, g) }))), left = rows.filter((x) => !on(x.r));
   const seen = (x) => !ui.orderLeft || !on(x.r);
+  /** How much: from the message, or as the owner says. */
+  const qty = (r) => {
+    const { n, unit } = quantity(r.amount), its = unit || quantity(r.asked).unit;
+    const full = (text) => { const q = quantity(text); return !q.n ? '' : q.unit || !/^[\d.,/]+$/.test(q.n) ? text.trim() : `${q.n} ${its}`.trim(); };
+    const field = h('input', { id: 'qty-' + r.key, type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: 40, enterkeyhint: 'done', 'aria-label': 'כמות: ' + r.name, value: n, placeholder: '–',
+      onfocus: (e) => e.target.select(), onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+      // The press that ended the typing may be on a button: the page is drawn only after it.
+      onchange: () => { if (field.value.trim() !== n) { amount(r, full(field.value), true); setTimeout(() => { if (!ui.dragging) render(); }, 350); } } });
+    const step = (by, sign, what) => h('button', { id: `qty${by}-${r.key}`, 'aria-label': `${what}: ${r.name}`, disabled: by < 0 && !n, onmousedown: (e) => e.preventDefault(),
+      onclick: () => { const to = stepped(quantity(field.value).n, by); field.value = to; amount(r, full(to)); } }, sign);
+    return h('div', { class: 'po-qty' }, step(-1, '−', 'הפחתה'), field, step(1, '+', 'הוספה'), its ? h('small', {}, its) : null);
+  };
   const nameForm = (r, place) => {
     const f = ui.orderName, close = () => { over(); render(); };
     const store = () => {
       const name = f.text.trim().replace(/\s+/g, ' '), to = name || (r.was ?? r.name);
       // It stays where it stood, unless the new name has a place of its own already.
       if (place && norm(to) !== norm(r.name) && data.productPlace?.[norm(to)] == null) put([{ name: to }], place);
-      over(); rename(r, name);
+      over(); if (f.amount.trim() !== r.amount) amount(r, f.amount.trim().replace(/\s+/g, ' '), true); rename(r, name);
     };
+    const keys = (e) => { if (e.isComposing) return; if (e.key === 'Enter') store(); else if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     return h('div', { class: 'po-ask po-rename' },
       h('input', { id: 'po-name', type: 'text', 'aria-label': 'שם המוצר', value: f.text, placeholder: r.was ?? r.name, maxlength: 120, autocomplete: 'off', enterkeyhint: 'done', oninput: (e) => { f.text = e.target.value; },
-        onkeydown: (e) => { if (e.isComposing) return; if (e.key === 'Enter') store(); else if (e.key === 'Escape') { e.stopPropagation(); close(); } } }),
+        onkeydown: keys }),
+      h('label', {}, 'כמות', h('input', { id: 'po-amount', type: 'text', value: f.amount, placeholder: 'למשל: 2 ארגזים', maxlength: 40, autocomplete: 'off', enterkeyhint: 'done', oninput: (e) => { f.amount = e.target.value; }, onkeydown: keys })),
       h('button', { class: 'primary', onclick: store }, 'שמירה'), h('button', { onclick: close }, 'ביטול'),
       r.was ? h('small', {}, `בהודעה: ${r.was}. שדה ריק מחזיר את השם הזה.`) : null);
   };
@@ -38,6 +52,8 @@ export function orderBoard({ o, on, mark, remove, rename, closed, head, tools, b
     if (ui.orderName?.key === r.key) return nameForm(r, place);
     if (ui.orderDrop === r.key) return h('div', { class: 'po-ask', role: 'alertdialog', 'aria-label': 'הסרת מוצר' }, h('span', {}, `להסיר את "${r.name}" מהרשימה?`),
       h('button', { class: 'po-yes', onclick: () => { over(); ui.orderPick?.delete(r.key); remove(r, true); } }, 'הסרה'), h('button', { onclick: () => { over(); render(); } }, 'ביטול'));
+    // Ticked is ordered: the amount is only shown.
+    const still = !!pick || closed || on(r);
     const el = h('div', { class: 'po-row' + (on(r) ? ' on' : '') + (pick?.has(r.key) ? ' picked' : '') },
       h('button', { class: 'po-tick', role: 'checkbox', 'aria-checked': String(pick ? pick.has(r.key) : on(r)), disabled: closed && !pick, onclick: () => {
         if (Date.now() - dropped < 500) return;
@@ -45,10 +61,11 @@ export function orderBoard({ o, on, mark, remove, rename, closed, head, tools, b
         if (pick.has(r.key)) pick.delete(r.key); else pick.add(r.key);
         render();
       } }, h('span', { class: 'po-check' + (pick ? ' round' : '') }, (pick ? pick.has(r.key) : on(r)) ? '✓' : ''),
-        h('span', { class: 'po-name' }, h('span', {}, r.name), r.note ? h('small', {}, r.note) : null), r.amount ? h('b', {}, h('bdi', {}, r.amount)) : null),
-      pick || closed ? null : h('button', { class: 'po-edit', title: 'עריכת השם', 'aria-label': 'עריכת השם: ' + r.name, onclick: () => {
+        h('span', { class: 'po-name' }, h('span', {}, r.name), r.note ? h('small', {}, r.note) : null, !still && r.asked && r.amount !== r.asked ? h('small', {}, `בהודעה: ${quantity(r.amount).unit === quantity(r.asked).unit ? quantity(r.asked).n : r.asked}`) : null), still && r.amount ? h('b', {}, h('bdi', {}, r.amount)) : null),
+      still ? null : qty(r),
+      pick || closed ? null : h('button', { class: 'po-edit', title: 'עריכת השם והכמות', 'aria-label': 'עריכת השם והכמות: ' + r.name, onclick: () => {
         if (Date.now() - dropped < 500) return;
-        over({ orderName: { key: r.key, text: r.name } }); render();
+        over({ orderName: { key: r.key, text: r.name, amount: r.amount } }); render();
         const el = document.getElementById('po-name'); el?.focus(); el?.select();
       } }, '✎'),
       h('button', { class: 'po-grip', title: 'גרירה, או לחיצה להעברה', 'aria-label': 'העברה: ' + r.name, onclick: () => { if (Date.now() - dropped < 500) return; over({ orderMove: [r.key] }); render(); } }, h('span', { 'aria-hidden': 'true' })));
@@ -167,7 +184,7 @@ function dragging(el, rowsOf, away) {
   // The page may be drawn anew under the finger, the line with it: the window goes on getting the moves.
   const listen = (yes) => { for (const [type, act] of [['pointermove', move], ['pointerup', up], ['pointercancel', cancel]]) window[yes ? 'addEventListener' : 'removeEventListener'](type, act); };
   el.addEventListener('pointerdown', (e) => {
-    if (e.button || from) return;
+    if (e.button || from || e.target.closest('.po-qty')) return;
     listen(true);
     from = { id: e.pointerId, x: e.clientX, y: e.clientY, grip: !!e.target.closest('.po-grip') };
     from.now = from.grip || e.pointerType === 'mouse';

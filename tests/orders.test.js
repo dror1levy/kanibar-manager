@@ -1,6 +1,6 @@
 // The ways people write a list of products, with invented products: deno test --allow-read tests/
 // A way of writing that came out wrong on real data joins here, its shape kept and its words replaced.
-import { named, orderOf, orderText, placeOf, readLines, readSentence, without } from '../orders.js';
+import { counted, named, orderOf, orderText, placeOf, readLines, quantity, readSentence, stepped, without } from '../orders.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 /** heading -> how many products are under it */
@@ -84,4 +84,20 @@ Deno.test('a product put somewhere goes there next time, also written a little d
   const at = (name) => placeOf(name, '', places, kept, name);
   same(['עגבניות שרי', 'עגבנייה שרי', 'שרי עגבניות', 'גבינות צהובות'].map(at), ['a', 'a', 'a', 'a']);
   same(['עגבניות', 'עגבניות שרי צהובות', 'גבינה לבנה', 'סודה', 'כוסות גדולה'].map(at), [null, null, 'b', null, null]);
+});
+Deno.test('an amount is parted into a number and a unit, and goes up and down', () => {
+  const q = (t) => { const { n, unit } = quantity(t); return [n, unit]; };
+  same(['2 דליים', 'קרטון 1', 'קרטון', '10', 'x4', '2 ק"ג', 'חצי קילו', '1.5 ליטר', '1/2 שק', '3-4', 'הרבה', ''].map(q),
+    [['2', 'דליים'], ['1', 'קרטון'], ['1', 'קרטון'], ['10', ''], ['4', ''], ['2', 'ק"ג'], ['0.5', 'קילו'], ['1.5', 'ליטר'], ['1/2', 'שק'], ['3-4', ''], ['הרבה', ''], ['', '']]);
+  same([['', 1], ['2', 1], ['2', -1], ['1', -1], ['0.5', 1], ['1/2', -1], ['1,5', -1], ['הרבה', 1], ['', -1]].map(([n, by]) => stepped(n, by)), ['1', '3', '1', '', '1', '', '1', '1', '']);
+});
+Deno.test('an amount the owner set is what is sent, and the message keeps its own', () => {
+  const i = { type: 'open', text: 'להזמין חסה, לימון 2, מלח', from: [] }, now = counted(orderOf(i), { לימון: '5 ארגזים', חסה: '1' });
+  same(now.groups[0].rows.map((r) => [r.amount, r.asked]), [['1', ''], ['5 ארגזים', '2'], ['', '']]);
+  same(orderText(now), 'חסה 1\nלימון 5 ארגזים\nמלח');
+  same(orderText(counted(orderOf(i), { לימון: '' })), 'חסה\nלימון\nמלח');
+});
+Deno.test('an amount at the head of the note is the amount', () => {
+  const o = orderOf({ type: 'open', text: 'חסר', from: [{ text: 'חסרים\n* מיונז – 2 דליים גדולים\n* חלב – 3% שומן\n* מלח – גס\n* סודה' }] });
+  same(o.groups[0].rows.map((r) => [r.amount, r.note]), [['2 דליים', 'גדולים'], ['', '3% שומן'], ['', 'גס'], ['', '']]);
 });

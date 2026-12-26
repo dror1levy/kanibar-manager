@@ -4,7 +4,7 @@
 import { fmtDate, h, uid } from './dom.js';
 import { inAndroidApp, WA_NOW, WA_SCREEN } from './importer.js';
 import { freshOrder, orderBoard } from './orderpage.js';
-import { named, orderOf, without } from './orders.js';
+import { counted, named, orderOf, without } from './orders.js';
 import { byDue, chatFile, dropSummary, freshSummaries, loadGroups, loadSummaries, notesOf, running, sendPeople, sideOf, waiting, waPhone, watchRun } from './peoplesync.js';
 import { data, note, render, ui } from './state.js';
 import { save } from './store.js';
@@ -134,8 +134,8 @@ const details = (id, p, i, side, closed) => [
 const mover = (id, i, side) => h('div', { class: 'pn-move' }, h('span', { class: 'muted small' }, 'העברה אל:'), Object.entries(SIDES).filter(([k]) => k !== side).map(([k, label]) =>
   h('button', { onclick: () => { ui.pnOpen?.delete(i.id); change(id, (now) => { now.moved = { ...now.moved, [i.id]: k }; }); } }, label)));
 
-/** An order as it stands: with the names the owner gave, without what he took off it. */
-const orderNow = (p, i) => without(named(orderOf(i), p.named?.[i.id]), p.removed?.[i.id]);
+/** An order as it stands: with the names and amounts the owner gave, without what he took off it. */
+const orderNow = (p, i) => without(counted(named(orderOf(i), p.named?.[i.id]), p.amounts?.[i.id]), p.removed?.[i.id]);
 const ticked = (p, i) => { const o = orderNow(p, i), t = p.ticks?.[i.id] ?? {}; return p.done?.[i.id] || i.closed ? o.count : o.groups.reduce((n, g) => n + g.rows.filter((r) => t[r.key]).length, 0); };
 const sender = (p, i) => (i.from?.length ? `${i.from[0].who}, ${sentShort(i.from[0].at)}` : [p.name, i.date ? short(i.date) : null].filter(Boolean).join(', '));
 const sentShort = (ms) => (new Date(ms).toLocaleDateString('sv') === today() ? 'היום ב-' + new Date(ms).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : when(ms));
@@ -178,7 +178,18 @@ function orderPage(id, p, i) {
     if (name && name !== (r.was ?? r.name)) names[r.key] = name; else delete names[r.key];
     now.named = { ...now.named, [i.id]: names };
   });
-  return orderBoard({ o, mark, remove, rename, on: (r) => closed || !!t[r.key], closed: !!i.closed,
+  /** Another amount, '' for none. `quiet`: without drawing the page, while a finger may be on its way to a button. */
+  const amount = (r, text, quiet) => {
+    const how = (now) => {
+      const all = { ...now.amounts?.[i.id] };
+      if (text !== r.asked) all[r.key] = text; else delete all[r.key];
+      now.amounts = { ...now.amounts, [i.id]: all };
+    };
+    r.amount = text;
+    if (!quiet) return change(id, how);
+    const now = data.people?.[id]; if (now) { how(now); save(); }
+  };
+  return orderBoard({ o, mark, remove, rename, amount, on: (r) => closed || !!t[r.key], closed: !!i.closed,
     head: h('div', { class: 'po-head' },
       h('div', { class: 'po-line' }, h('button', { class: 'po-back', 'aria-label': 'חזרה', onclick: () => history.back() }, '→'),
         h('div', {}, h('h2', {}, o.title), h('div', {}, sender(p, i))), h('b', { class: 'po-count' }, `${n}/${o.count}`)), progress(n, o.count)),
