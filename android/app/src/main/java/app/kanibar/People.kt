@@ -7,8 +7,8 @@ import java.time.ZoneId
 
 /**
  * The people tab (owner, 2026-12-26): a summary of what mattered in the chat with each person picked on the site. The rules
- * alone, with no Android in them; [PeopleWorker] runs them. The words of the chats go to Gemini and nowhere else: what is kept
- * in Drive is the summary, with a short quote for each note.
+ * alone, with no Android in them; [PeopleWorker] runs them. The words of the chats go to Gemini; what is kept in Drive is the
+ * notes, each with the messages it was taken from (owner, 2026-12-26), and no other message.
  */
 object People {
     /** Someone picked on the site (people.js): [phones] as WhatsApp keeps them, [groups] by jid (picked from the phone's list) or by name (typed), [done] the notes the owner ticked off. */
@@ -34,6 +34,12 @@ object People {
     /** Recordings sent together, by count and bytes: a request may have 20 MB, and base64 adds a third. */
     private const val TOGETHER = 6
     private const val BYTES = 9_000_000L
+    /** The summary's form. 2: a note keeps the messages it was taken from ([upgrade]). */
+    const val FORM = 2
+    /** The most messages kept with one note. */
+    private const val SOURCES = 6
+    /** How far back an older summary is read again, for what the prompt of that time passed over. */
+    private const val AGAIN_DAYS = 7
 
     fun ofPhone(phone: String) = "p:$phone"
     fun ofGroup(name: String) = "g:" + groupKey(name)
@@ -72,12 +78,15 @@ object People {
         return "[%s %02d:%02d] %s: %s".format(java.util.Locale.ROOT, t.toLocalDate(), t.hour, t.minute, m.who, said)
     }
 
+    /** [line] with the message's number in the request, which Gemini names as a note's source. */
+    private fun numbered(portion: List<Message>, zone: ZoneId) = portion.withIndex().joinToString("\n") { (i, m) -> "#${i + 1} ${line(m, zone)}" }
+
     /** The messages in portions one request can hold. */
     fun portions(messages: List<Message>, zone: ZoneId = ZoneId.systemDefault()): List<List<Message>> {
         val out = ArrayList<MutableList<Message>>()
         var size = CHUNK; var voices = 0
         for (m in messages) {
-            val n = line(m, zone).length + 1 + if (m.unheard) VOICE_ROOM else 0
+            val n = line(m, zone).length + 6 + if (m.unheard) VOICE_ROOM else 0
             if (size + n > CHUNK || (m.unheard && voices == VOICES)) { out += ArrayList<Message>(); size = 0; voices = 0 }
             out.last() += m; size += n; if (m.unheard) voices++
         }
@@ -109,12 +118,49 @@ object People {
         val items = items(state)
         val open = JSONArray(items.filter { isOpen(it, p) }.map { JSONObject().put("id", it.getString("id")).put("text", it.getString("text")) })
         val rest = JSONArray(items.filter { !isOpen(it, p) }.takeLast(60).map { it.getString("text") })
-        val notes = JSONObject().put("name", p.name).put("kind", p.kind).put("now", state?.optString("now").orEmpty()).put("open", open).put("agreed_or_done", rest)
-        return "\n\nThe notes so far:\n$notes\n\nThe new messages:\n" + portion.joinToString("\n") { line(it, zone) }
+        val notes = JSONObject().put("name", p.name).put("kind", p.kind).put("open", open).put("agreed_or_done", rest)
+        return "\n\nThe notes so far:\n$notes\n\nThe new messages:\n" + numbered(portion, zone)
     }
 
     private fun items(state: JSONObject?): List<JSONObject> = state?.optJSONArray("items")?.let { a -> (0 until a.length()).map(a::getJSONObject) }.orEmpty()
     private fun isOpen(i: JSONObject, p: Person) = i.optString("type") == "open" && !i.has("closed") && i.getString("id") !in p.done
+
+    /** A message as kept with a note. [Message.file] stays as `path` until [PeopleWorker] puts the recording in Drive. */
+    private fun kept(m: Message) = JSONObject().put("at", m.at).put("who", m.who).put("text", scrub(m.text).take(1500)).apply {
+        if (m.voice) { put("voice", true); if (m.file != null && audio(m.mime) != null) put("path", m.file).put("mime", audio(m.mime)) }
+        if (m.source.startsWith("g:")) put("group", true)
+    }
+
+    /** The recordings of the notes that still have to go to Drive: the objects inside [state], to be changed in place. */
+    fun recordings(state: JSONObject): List<JSONObject> =
+        items(state).flatMap { i -> i.optJSONArray("from")?.let { a -> (0 until a.length()).map(a::getJSONObject) }.orEmpty() }.filter { it.has("path") }
+
+    /** Whether the summary is of an older form, and needs messages from before it was read to. */
+    fun old(state: JSONObject?) = state != null && state.optInt("v") < FORM
+
+    /**
+     * An older summary brought to this form: its notes get the messages their quotes are in, and the last days are read again.
+     * [all]: this person's messages, from as far back as the notes go.
+     */
+    fun upgrade(p: Person, state: JSONObject, all: List<Message>, now: Long, zone: ZoneId = ZoneId.systemDefault()): JSONObject {
+        val mine = sources(p).let { s -> all.filter { it.source in s } }
+        val out = JSONObject(state.toString()).put("v", FORM).put("voice", 0)
+        out.remove("now"); out.remove("heard")
+        for (i in items(out)) {
+            if (i.has("from")) continue
+            val q = plain(i.optString("quote"))
+            val sameDay = mine.filter { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate().toString() == i.optString("date") }
+            // The words of a recording were not kept: it is known only when it was the one of that day.
+            val found = if (i.optBoolean("voice")) sameDay.filter { it.voice }.singleOrNull()
+                else if (q.isEmpty()) null
+                else (sameDay.firstOrNull { q in plain(scrub(it.text)) } ?: mine.lastOrNull { q in plain(scrub(it.text)) })
+            if (found != null) i.put("from", JSONArray().put(kept(found)))
+        }
+        val through = out.optJSONObject("through") ?: JSONObject()
+        val again = now - AGAIN_DAYS * 24L * 3600 * 1000
+        for (k in through.keys().asSequence().toList()) through.put(k, minOf(through.getLong(k), again))
+        return out.put("through", through)
+    }
 
     /**
      * The summary after a portion: what was there stays, the new notes are added and those that were settled are marked, so
@@ -129,27 +175,30 @@ object People {
         val known = kept.map { plain(it.getString("text")) }.toMutableSet()
         val (heard, written) = portion.partition { it.voice }.let { (v, w) -> v.map { plain(scrub(it.text)) } to w.map { plain(scrub(it.text)) } }
         val fresh = ArrayList<JSONObject>()
+        val plains = portion.map { plain(scrub(it.text)) }
         answer.optJSONArray("new_items")?.let { a ->
             for (n in 0 until a.length()) {
                 val o = a.optJSONObject(n) ?: continue
-                val text = scrub(o.optString("text").trim()).take(300)
+                val text = scrub(o.optString("text").trim()).take(600)
                 if (text.isEmpty() || !known.add(plain(text))) continue
                 val quote = scrub(o.optString("quote").trim()).take(160)
                 val q = plain(quote)
                 val inVoice = q.isNotEmpty() && heard.any { q in it }; val inText = q.isNotEmpty() && written.any { q in it }
                 val found = inVoice || inText
                 val voice = if (inVoice != inText) inVoice else o.optBoolean("from_voice") && heard.any { it.isNotEmpty() }
+                // The messages it names, and always the one its quote is in.
+                val named = o.optJSONArray("from")?.let { f -> (0 until f.length()).map { f.optInt(it) - 1 } }.orEmpty().filter { it in portion.indices }
+                val quoted = if (found) plains.indices.filter { q in plains[it] }.let { w -> if (w.any { it in named }) emptyList() else w.take(1) } else emptyList()
+                val from = (quoted + named).distinct().take(SOURCES).sorted().map { kept(portion[it]) }
                 fresh += JSONObject().put("id", now.toString(36) + "-" + n).put("type", if (o.optString("type") == "agreed") "agreed" else "open")
                     .put("text", text).put("who", o.optString("who").trim().take(60)).put("due", day(o.optString("due"))).put("date", day(o.optString("date")))
-                    .put("quote", if (found) quote else "").apply { if (!found) put("unsure", true); if (voice) put("voice", true) }
+                    .put("quote", if (found) quote else "").apply { if (!found) put("unsure", true); if (voice) put("voice", true); if (from.isNotEmpty()) put("from", JSONArray(from)) }
             }
         }
         val through = JSONObject(state?.optJSONObject("through")?.toString() ?: "{}")
         for ((source, ms) in portion.groupBy { it.source }) through.put(source, maxOf(through.optLong(source), ms.maxOf { it.at }))
-        return JSONObject().put("v", 1).put("person", p.id).put("at", now).put("last", maxOf(state?.optLong("last") ?: 0L, last)).put("through", through)
+        return JSONObject().put("v", FORM).put("person", p.id).put("at", now).put("last", maxOf(state?.optLong("last") ?: 0L, last)).put("through", through)
             .put("voice", (state?.optInt("voice") ?: 0) + portion.count { it.unheard })
-            .put("heard", (state?.optInt("heard") ?: 0) + portion.count { it.voice && !it.unheard })
-            .put("now", scrub(answer.optString("now").trim()).take(600).ifEmpty { state?.optString("now").orEmpty() })
             .put("items", JSONArray(kept + fresh))
     }
 

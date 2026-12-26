@@ -89,7 +89,7 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val files = drive.call { it.summaries() }
         val states = people.associate { p -> p.id to files[p.id]?.let { id -> drive.call { d -> JSONObject(String(d.bytes(id))) } } }
         val first = System.currentTimeMillis() - People.FIRST_DAYS * 24L * 3600 * 1000
-        val since = people.flatMap { p -> People.sources(p).map { it to maxOf(People.through(states[p.id], it), first) } }
+        val since = people.flatMap { p -> People.sources(p).map { it to if (People.old(states[p.id])) first else maxOf(People.through(states[p.id], it), first) } }
             .groupBy({ it.first }, { it.second }).mapValues { it.value.min() }
         of = people.size
         val names = people.flatMap { p -> p.phones.map { it to p.name } }.toMap()
@@ -105,6 +105,12 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         for (p in people) {
             var state = states[p.id]
             var file = files[p.id]
+            state?.takeIf(People::old)?.let { s ->
+                val next = People.upgrade(p, s, read.messages, System.currentTimeMillis())
+                keepRecordings(wa, p, next)
+                file = drive.call { it.saveSummary(file, p.id, next) }
+                state = next
+            }
             val portions = People.portions(People.unread(p, state, read.messages))
             for (unheard in portions) {
                 if (SystemClock.elapsedRealtime() > until) { start(ctx); return finish(updated, null, more = true) }
@@ -118,6 +124,7 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 if (!settings.on) return finish(updated, null)
                 if (drive.call { it.people() }?.let(People::parse).orEmpty().none { it.id == p.id }) break
                 val next = People.merge(p, state, answer, portion, System.currentTimeMillis())
+                keepRecordings(wa, p, next)
                 file = drive.call { it.saveSummary(file, p.id, next) }
                 state = next
                 delay(PAUSE)
@@ -133,6 +140,19 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             else -> null
         }
         return finish(updated, error)
+    }
+
+    private val inDrive = HashMap<String, String>()
+
+    /** Puts the recordings a note was taken from in Drive, for the site to play. One whose file is gone stays with its words alone. */
+    private suspend fun keepRecordings(wa: WhatsAppBackup, p: People.Person, summary: JSONObject) {
+        for (m in People.recordings(summary)) {
+            val path = m.getString("path")
+            val recording = wa.recording(path)
+            val id = inDrive[path] ?: if (recording.length() in 1..MAX_RECORDING) drive.call { it.saveRecording(p.id, m.getString("mime"), recording.readBytes()) } else null
+            if (id != null) { inDrive[path] = id; m.put("audio", id) }
+            m.remove("path")
+        }
     }
 
     /** The voice messages written down. One that could not be (its file is gone, or Gemini made nothing of it) stays without words and is counted. */
@@ -193,6 +213,7 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val RUN = 6 * 60_000L
         /** The longest wait for a new backup of WhatsApp. */
         private const val BACKUP = 150_000L
+        private const val MAX_RECORDING = 15_000_000L
         private const val PRESS = "press"
         private const val AFTER = "after"
 

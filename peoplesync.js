@@ -104,9 +104,16 @@ export async function loadGroups() {
     ui.waGroups = f ? await withToken(() => drive(`${DRIVE}/${f.id}?alt=media`)) : { none: true };
   } catch (e) { ui.waGroups = { error: e.message }; }
 }
-/** The summary of someone taken off the list goes to Drive's bin. */
+/** A voice message a note was taken from, as an address the page can play. */
+export const recording = (id, type) => withToken(async () => {
+  const r = await fetch(`${DRIVE}/${id}?alt=media`, { headers: { Authorization: 'Bearer ' + ui.token } });
+  if (!r.ok) throw new Error(`Drive ${r.status}`);
+  return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: type || 'audio/ogg' }));
+});
+/** The summary and recordings of someone taken off the list go to Drive's bin. */
 export async function dropSummary(id) {
-  const files = await withToken(() => driveList(role('wa-people-summary') + ` and appProperties has { key='person' and value='${id}' }`, 'id'));
+  const of = (r) => withToken(() => driveList(role(r) + ` and appProperties has { key='person' and value='${id}' }`, 'id'));
+  const files = [...await of('wa-people-summary'), ...await of('wa-voice')];
   for (const f of files) await withToken(() => drive(`${DRIVE}/${f.id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }));
   if (ui.people) delete ui.people.by[id];
 }

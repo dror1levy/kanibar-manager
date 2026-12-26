@@ -131,7 +131,7 @@ a site cannot do: reading WhatsApp's backup, every morning too. The reader was b
 
 ## People (אנשים)
 
-A summary of what mattered in the chat with each person picked (owner, 2026-12-26; also his choice, after being told that Google may
+What is open and what was settled in the chat with each person picked (owner, 2026-12-26; also his choice, after being told that Google may
 use the content and people may read it: everyone's chats go to the free Gemini). `people.js` draws it, `peoplesync.js` moves the data,
 `People.kt` holds the phone's rules and `PeopleWorker` runs them.
 
@@ -141,10 +141,10 @@ use the content and people may read it: everyone's chats go to the free Gemini).
   does not have. The groups come from a list the phone leaves on every run (`role=wa-groups`), also when nobody was picked yet.
 - **On the phone:** off until the switch in the WhatsApp screen is turned on. Every morning, after the night's backup (or "run now"),
   the new messages of those chats, the owner's too, go to Gemini with the notes so far; the first time, 90 days back. Numbers
-  of 6 digits and more are taken out of the text before sending (`People.scrub`). The words of the chat are never saved.
+  of 6 digits and more are taken out of the text before sending (`People.scrub`). Only the messages a note was taken from are saved (below).
 - **Voice messages** (owner, 2026-12-26): their recordings go to Gemini first, a few together, to be written down (`Gemini.hear`,
   `voice_prompt`), and the words then join the messages, scrubbed like them. A number spoken in a recording cannot be taken out before
-  it is sent. The transcript is not saved. A note taken from one is marked `voice` (by where its quote was found) and shown with
+  it is sent. The transcript is saved only with a note taken from it. A note taken from one is marked `voice` (by where its quote was found) and shown with
   "🎤 מהקלטה קולית". One whose file is gone, or that could not be made out, is only counted.
 - **Read now** (owner, 2026-12-26): in the Android app the tab has one button, `kanibar://whatsapp?now=1` (`WA_NOW`). `WhatsAppActivity`
   starts the run (`PeopleWorker.now`) and closes itself; it stays open only when something is not set up. The phone writes how it
@@ -153,13 +153,21 @@ use the content and people may read it: everyone's chats go to the free Gemini).
   service the owner turns on once, opens WhatsApp, goes by `BackupPath` to the backup screen, presses "back up" once and comes back.
   The new file is there after about 45 seconds (measured on the owner's phone), and `PeopleWorker` waits for it. Only on Wi-Fi, since WhatsApp
   then uploads to Google; while it uploads, the same button cancels, so it is not pressed (`press: busy`) and the last backup is read.
+  The phone may close the app and not start the service again (seen on the owner's Xiaomi, 2026-12-26): then it is allowed but not running, `press` is
+  `stopped`, and turning it off and on in the settings brings it back; the WhatsApp screen has a button to the phone's autostart list.
   It needs the phone unlocked, so it does not run by itself. The ids of WhatsApp's screens may change with its versions: then
   `press` is `failed` and the last backup is read. A computer cannot start a run.
-- **The summary:** a file for each person (`role=wa-people-summary`, `person`): `now`, `items` (`id, type` open/agreed, `text, who, due, date,
-  quote, unsure, voice, closed`), `last`, `heard` and `voice` (voice messages written down, and not), and `through`: up to when each chat was read. Gemini only adds notes and closes open ones, so
-  a bad answer cannot wipe what was there. A quote not found in the messages is dropped and the note marked `unsure`.
+- **The summary:** a file for each person (`role=wa-people-summary`, `person`): `items` (`id, type` open/agreed, `text, who, due, date,
+  quote, unsure, voice, closed, from`), `last`, `voice` (voice messages not written down), and `through`: up to when each chat was read. No text
+  on the person as a whole (owner, 2026-12-26: not needed). An order or a list of missing products is always an open item. Gemini only adds
+  notes and closes open ones, so a bad answer cannot wipe what was there. A quote not found in the messages is dropped and the note marked `unsure`.
+- **The original messages** (owner, 2026-12-26): `from` in a note holds the messages it was taken from, up to 6: `at, who, text` (long numbers
+  taken out), `voice, group`, and `audio`, the recording's file in Drive (`role=wa-voice`, `person`), which the site plays. Gemini names them by the number
+  each message has in the request, and the quote's own message is always added. No other message is kept. A summary from before
+  this (`v` 1) is brought up once by `People.upgrade`: messages are found by the quotes, and the last 7 days are read again.
+- A picture with no words is not read.
 - **The prompt** is `people.json`, fetched from the site (a copy is built into the app): raise its `v` with every change.
-- Nothing of this goes to the employees' app. Deleting a card moves its summary to Drive's bin.
+- Nothing of this goes to the employees' app. Deleting a card moves its summary and recordings to Drive's bin.
 
 ## Reading
 
