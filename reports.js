@@ -1,0 +1,59 @@
+// Which period a document belongs to: the filters' picks, the platforms' period, and the two-month reports to the accountant.
+
+import { ASIDE_TABS, familyOf, FEES, MONTHS_FULL, REPORT_TABS } from './const.js';
+import { fmtDate } from './dom.js';
+import { view } from './invoices.js';
+import { ui } from './state.js';
+
+// The list filters: each a set of values picked (empty: all of them; '-' alone: none); ui.f[key].
+export const picked = (k) => ui.f?.[k] ?? [];
+export const pass = (k, v) => !picked(k).length || picked(k).includes(v);
+// The platforms tab has its own period (ui.inc: a month, a year, a range or all), judged by the period a document
+// covers (its end), else its date; every other tab uses the year and month filters.
+export const dateOk = (d) => {
+  d = d || '';
+  const c = ui.tab === 'income' && ui.inc;
+  if (!c) return pass('year', d.slice(0, 4)) && pass('month', d.slice(5, 7));
+  if (c.mode === 'all') return true;
+  if (c.mode === 'month') return d.slice(0, 7) === c.month;
+  if (c.mode === 'year') return d.slice(0, 4) === c.year;
+  return (!c.from || d.slice(0, 10) >= c.from) && (!c.to || d.slice(0, 10) <= c.to);
+};
+// The report to the accountant goes every two months: Jan-Feb, Mar-Apr ... Nov-Dec, each named by its first month
+// ('2026-11'). An invoice belongs to the report of the two months it was added in (inv.added: uploaded, scanned or
+// imported), unless the owner put it in another one by hand (inv.report, kept with the invoice in Drive); one with no
+// time of adding goes by its date. Nothing was reported before FIRST_REPORT, so what was added earlier goes into it.
+// The date itself never changes; one outside its report's two months is marked (outsideReport).
+export const FIRST_REPORT = '2026-11';
+const bimonth = (d) => d.slice(0, 5) + String(Math.floor((+d.slice(5, 7) - 1) / 2) * 2 + 1).padStart(2, '0');
+const localMonth = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+export const autoReport = (inv) => {
+  const at = inv.added ? localMonth(inv.added) : /^\d{4}-\d\d/.test(inv.date ?? '') ? inv.date : null;
+  if (!at) return null;
+  const r = bimonth(at);
+  return r < FIRST_REPORT ? FIRST_REPORT : r;
+};
+export const reportOf = (inv) => inv.report || autoReport(inv);
+export const outsideReport = (inv) => { const r = reportOf(inv); return !!r && /^\d{4}-\d\d/.test(inv.date ?? '') && bimonth(inv.date) !== r; };
+/** After invoices were added: a sentence on those dated outside the report they went into, or ''. */
+export function outsideNote(since) {
+  const out = view().filter((i) => (i.added ?? 0) >= since && !i.excluded && !i.dup && i.status !== 'not' && outsideReport(i));
+  if (!out.length) return '';
+  if (out.length === 1) return `התאריך על החשבונית (${fmtDate(out[0].date)}) מחוץ לתקופת הדיווח שהיא נכנסה אליו (${reportName(reportOf(out[0]))}). אפשר להעביר אותה לדיווח אחר בפאנל שלה, בשורת "דיווח".`;
+  return `${out.length} מהחשבוניות שנוספו מתוארכות מחוץ לתקופת הדיווח שהן נכנסו אליו. הן מסומנות "מחוץ לתקופה" ברשימה, ואפשר להעביר כל אחת לדיווח אחר בפאנל שלה.`;
+}
+export const shiftReport = (r, n) => { const d = new Date(+r.slice(0, 4), +r.slice(5, 7) - 1 + 2 * n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+export const reportName = (r) => `${MONTHS_FULL[+r.slice(5, 7) - 1]}-${MONTHS_FULL[+r.slice(5, 7)]} ${r.slice(0, 4)}`;
+// The report being prepared: the one two weeks ago was in, so in the first half of the month after a report ends
+// (when it is filed) it is still that one.
+export const currentReport = () => { const r = bimonth(new Date(Date.now() - 15 * 864e5).toISOString()); return r < FIRST_REPORT ? FIRST_REPORT : r; };
+export const shownReport = () => ASIDE_TABS.includes(ui.tab) ? ui.asideRep ?? 'all' : ui.rep ?? currentReport();
+export const inPeriod = (inv) => REPORT_TABS.includes(ui.tab) ? shownReport() === 'all' || reportOf(inv) === shownReport()
+  : dateOk(ui.tab === 'income' ? inv.periodEnd || inv.date : inv.date);
+// The newest month any platform document belongs to: the default of the platforms tab (the last report).
+export function ensureInc(all) {
+  if (ui.inc) return;
+  const months = all.filter((i) => (i.notExpense === 'מסמך מכירה של העסק (הכנסה)' && i.buyerTaxId) || i.payout || i.orderReport || (i.category === FEES && familyOf(i.supplier, i.from)))
+    .map((i) => (i.periodEnd || i.date || '').slice(0, 7)).filter((m) => /^\d{4}-\d\d$/.test(m)).sort();
+  ui.inc = { mode: 'month', month: months.at(-1) || new Date().toISOString().slice(0, 7) };
+}

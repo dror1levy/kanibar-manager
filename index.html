@@ -9,10 +9,56 @@
   <link rel="icon" href="icon-192.png?v=2">
   <link rel="apple-touch-icon" href="icon-192.png?v=2">
   <link rel="stylesheet" href="style.css?v=94">
+  <!-- Every script carries the same number, here and in app.js below: raise them all together, so that no phone keeps
+       an old module beside a new one. A new module gets a line here. -->
+  <script type="importmap">
+  { "imports": {
+    "./aside.js": "./aside.js?v=206",
+    "./auth.js": "./auth.js?v=206",
+    "./charts.js": "./charts.js?v=206",
+    "./config.js": "./config.js?v=206",
+    "./const.js": "./const.js?v=206",
+    "./credits.js": "./credits.js?v=206",
+    "./dialog.js": "./dialog.js?v=206",
+    "./dom.js": "./dom.js?v=206",
+    "./fileview.js": "./fileview.js?v=206",
+    "./filters.js": "./filters.js?v=206",
+    "./gmail.js": "./gmail.js?v=206",
+    "./history.js": "./history.js?v=206",
+    "./identity.js": "./identity.js?v=206",
+    "./importer.js": "./importer.js?v=206",
+    "./income.js": "./income.js?v=206",
+    "./invoices.js": "./invoices.js?v=206",
+    "./labels.js": "./labels.js?v=206",
+    "./meat.js": "./meat.js?v=206",
+    "./meattab.js": "./meattab.js?v=206",
+    "./names.js": "./names.js?v=206",
+    "./nav.js": "./nav.js?v=206",
+    "./package.js": "./package.js?v=206",
+    "./panel.js": "./panel.js?v=206",
+    "./phone.js": "./phone.js?v=206",
+    "./platlines.js": "./platlines.js?v=206",
+    "./products.js": "./products.js?v=206",
+    "./read.js": "./read.js?v=206",
+    "./reader.js": "./reader.js?v=206",
+    "./reports.js": "./reports.js?v=206",
+    "./scan.js": "./scan.js?v=206",
+    "./settings.js": "./settings.js?v=206",
+    "./shell.js": "./shell.js?v=206",
+    "./staffadmin.js": "./staffadmin.js?v=206",
+    "./state.js": "./state.js?v=206",
+    "./store.js": "./store.js?v=206",
+    "./supplierpage.js": "./supplierpage.js?v=206",
+    "./suppliers.js": "./suppliers.js?v=206",
+    "./tables.js": "./tables.js?v=206",
+    "./whatsapp.js": "./whatsapp.js?v=206",
+    "./widgets.js": "./widgets.js?v=206"
+  } }
+  </script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <div id="app"></div>
-  <script type="module" src="app.js?v=205"></script>
+  <script type="module" src="app.js?v=206"></script>
 </body>
 </html>
