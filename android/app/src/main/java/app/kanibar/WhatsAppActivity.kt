@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import kotlinx.coroutines.Dispatchers
@@ -144,8 +145,11 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
     val configText = stringResource(R.string.wa_drive_config)
     val accountText = stringResource(R.string.wa_drive_account, DriveAuth.EMAIL)
     fun driveError(e: Throwable) { error = if (e is ApiException && e.statusCode == CommonStatusCodes.DEVELOPER_ERROR) configText else "$accountText (${e.message})" }
-    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        scope.launch { signedIn = runCatching { DriveAuth.silentToken(context) != null }.getOrDefault(false); if (signedIn == false) error = accountText }
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        // Why it did not work is only in the answer Google's screen gives back.
+        runCatching { Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(r.data) }
+            .onSuccess { signedIn = it.accessToken != null; if (signedIn == false) error = accountText }
+            .onFailure { android.util.Log.w("KanibarDrive", "sign-in not completed", it); signedIn = false; driveError(it) }
     }
     fun signIn() {
         error = null

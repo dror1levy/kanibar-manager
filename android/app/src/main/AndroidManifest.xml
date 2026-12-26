@@ -53,6 +53,13 @@
             </intent-filter>
         </activity>
 
+        <!-- LauncherActivity looks for it on every start, and crashes when it is not declared. -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
+            android:exported="false">
+            <meta-data android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL" android:value="@string/site_url" />
+        </activity>
+
         <!-- Invoices from WhatsApp, opened by the site's WhatsApp button: kanibar://whatsapp -->
         <activity
             android:name=".WhatsAppActivity"

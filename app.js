@@ -407,7 +407,8 @@ function renew() {
 }
 // Signed in before, the page stays signed in (as on the other site): Google's token lasts an hour, and the next click
 // after it renews it quietly (Google's window only flashes; a popup needs a click, so it never opens by itself).
-document.addEventListener('click', () => { if (ui.token && (ui.stale || pendingSave) && !tokenFresh() && !renewing) renew().then(render).catch(() => {}); }, true);
+// Not on the WhatsApp button of the Android app: Google's window would take the tap, and the app's screen would not open.
+document.addEventListener('click', (e) => { if (e.target.closest?.('a.wa-button')) return; if (ui.token && (ui.stale || pendingSave) && !tokenFresh() && !renewing) renew().then(render).catch(() => {}); }, true);
 async function withToken(fn) {
   if (!tokenFresh()) await renew();
   try { return await fn(); }
