@@ -101,3 +101,9 @@ Deno.test('an amount at the head of the note is the amount', () => {
   const o = orderOf({ type: 'open', text: 'חסר', from: [{ text: 'חסרים\n* מיונז – 2 דליים גדולים\n* חלב – 3% שומן\n* מלח – גס\n* סודה' }] });
   same(o.groups[0].rows.map((r) => [r.amount, r.note]), [['2 דליים', 'גדולים'], ['', '3% שומן'], ['', 'גס'], ['', '']]);
 });
+Deno.test('"חוסרים" is a heading, however it came', () => {
+  const names = (i) => orderOf({ type: 'open', ...i }).groups.flatMap((g) => g.rows.map((r) => r.name)), all = ['כוסות', 'מגבות', 'סבון', 'קשיות'];
+  for (const text of ['חוסרים\n' + all.join('\n'), 'חוסרים:\n' + all.join('\n'), 'היי\nחוסרים\n\n' + all.join('\n'), all.join('\n') + '\nחוסרים', '* חוסרים\n* ' + all.join('\n* ')]) same(names({ text: 'חסר ציוד', from: [{ text }] }), all);
+  same(names({ text: 'חוסרים', list: ['חוסרים', ...all].map((name) => ({ name, group: '', amount: '', note: '' })) }), all);
+  same(names({ text: 'חוסרים כוסות, מגבות, סבון, קשיות', from: [] }), all);
+});

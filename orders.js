@@ -9,8 +9,10 @@ const AMOUNT = new RegExp(`^(?:x\\s*)?${NUMBER}\\s*${UNIT}?$`);
 /** An amount at the head of a product's note, "2 ארגזים גדולים": it goes to the amount. */
 const LEADS = new RegExp(`^(${NUMBER}(?:\\s*${UNIT})?)(?:[\\s,]+(.*))?$`);
 const HELLO = /^(היי|הי|שלום|בוקר טוב|ערב טוב|צהריים טובים|אהלן|תודה|תודה רבה|בבקשה)(\s+[א-ת]+)?[\s!.,:)]*$/;
-const ORDER = /^(להזמין|להביא|לקנות|לרכוש|צריך|חסר|חסרים|הזמנה|הזמנת|רשימת|מוצרים)(?=[\s:]|$)/;
-const NAMES = /^(חסר|חסרים|הזמנה|הזמנת|רשימת|רשימה|מוצרים)(?=\s|$)/;
+const ORDER = /^(להזמין|להביא|לקנות|לרכוש|צריך|חסר|חסרים|חוסרים|הזמנה|הזמנת|רשימת|מוצרים)(?=[\s:]|$)/;
+const NAMES = /^(חסר|חסרים|חוסרים|הזמנה|הזמנת|רשימת|רשימה|מוצרים)(?=\s|$)/;
+/** A heading that came as if it were a product. */
+const titled = (x) => !x.amount && !x.note && /^(חסר|חסרים|חוסרים|הזמנה|רשימה|מוצרים|(מוצרים|רשימת) (חסרים|חוסרים))$/.test(seen(x.name).replace(/[*_:\s]+$/, '').trim());
 const BULLET = /^[-–•●▪*·✓☐]\s+/;
 /** Without the characters that cannot be seen: WhatsApp puts some before a word, and the same product must have one name. */
 const seen = (text) => String(text ?? '').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]/g, '');
@@ -38,7 +40,7 @@ export function readLines(text) {
   const byGap = !byBullet && !byMark && apart >= 2 && apart < full.length / 2;
   const heads = (l, i) => (byBullet ? !BULLET.test(l) && l.length <= 40 : byGap ? alone(i) && isWord(l) && i < lines.length - 1 : byMark ? marked(l) : isWord(l) && !lines[i - 1] && !!lines[i + 1] && lines.slice(i + 1).includes(''));
   // Groups by blank lines alone: the last one has no blank line after it, so it is known by those before it.
-  const blocks = !byBullet && !byMark && !byGap && lines.some((l, i) => l && heads(l, i));
+  const blocks = !byBullet && !byMark && !byGap && lines.some((l, i) => l && !HELLO.test(l) && heads(l, i));
   let title = '', group = '', headed = false, dropped = false;
   const list = [];
   lines.forEach((l, i) => {
@@ -65,7 +67,7 @@ export function readSentence(text) {
   const t = seen(text).trim();
   if (!ORDER.test(t)) return null;
   const cut = t.indexOf(':'), title = cut > 0 && cut < 60 ? t.slice(0, cut) : '';
-  const rest = title ? t.slice(cut + 1) : t.replace(/^(להזמין|להביא|לקנות|לרכוש|צריך|חסרים|חסר|הזמנת|הזמנה)\s+/, '');
+  const rest = title ? t.slice(cut + 1) : t.replace(/^(להזמין|להביא|לקנות|לרכוש|צריך|חוסרים|חסרים|חסר|הזמנת|הזמנה)\s+/, '');
   const parts = rest.split(/,\s+|\n/).map((x) => x.trim().replace(/\.$/, '')).filter(Boolean);
   if (parts.length < 3 || parts.some((x) => x.length > 45)) return null;
   return { title, list: parts.map((x) => product(x, '')) };
@@ -82,9 +84,10 @@ export function orderOf(i) {
 function work(i) {
   if (i.type !== 'open' && !i.list) return null;
   const from = i.from ?? [], read = from.map((m) => readLines(m.text)).filter(Boolean);
-  const lines = read.length ? { title: read[0].title, list: read.flatMap((r) => r.list), guess: read.some((r) => r.guess) || from.some((m) => m.text?.length >= CUT) } : null;
+  const lines = read.length ? { title: read[0].title, list: read.flatMap((r) => r.list).filter((x) => !titled(x)), guess: read.some((r) => r.guess) || from.some((m) => m.text?.length >= CUT) } : null;
   // Gemini's list is checked against the message: when the number of products differs, the message's own lines win if they are clear.
-  const own = i.list?.length >= 2 ? { title: '', list: i.list, guess: !!lines && lines.list.length !== i.list.length } : null;
+  const given = i.list?.filter((x) => !titled(x));
+  const own = given?.length >= 2 ? { title: '', list: given, guess: !!lines && lines.list.length !== given.length } : null;
   const got = own && !(own.guess && !lines.guess) ? own : lines ?? readSentence(i.text);
   if (!got) return null;
   const { title } = got;

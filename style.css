@@ -833,6 +833,7 @@ table.staff td:last-child { white-space: nowrap; }
 .po-qty { flex: none; align-self: center; display: grid; grid-template-columns: 38px 40px 38px; direction: ltr; padding: 3px 0; }
 .po-qty button { min-height: 44px; padding: 0; border: 0; background: none; font-size: 22px; font-weight: 600; line-height: 1; }
 .po-qty button:disabled { opacity: .3; }
+.po-qty input, .po-rename input { scroll-margin: 60px 0 96px; }
 .po-qty input { width: 100%; min-width: 0; height: 32px; align-self: center; padding: 0 2px; text-align: center; font-size: 16px; font-weight: 700; border-radius: 9px; }
 .po-qty small { grid-column: 1 / -1; margin-top: -5px; text-align: center; direction: rtl; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .po-edit { flex: none; width: 34px; padding: 0; border: 0; background: none; color: #6f6b63; font-size: 17px; }

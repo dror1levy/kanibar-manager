@@ -11,6 +11,16 @@ const places = () => Object.entries(data.orderPlaces ?? {}).map(([id, x]) => ({ 
 /** What is open over the order, one thing at a time; back closes it (history.js). */
 const over = (what = {}) => { ui.orderMove = null; ui.placeForm = null; ui.orderSend = null; ui.orderDrop = null; ui.orderName = null; Object.assign(ui, what); };
 const keep = () => { save(); render(); };
+/** Keeps a field being typed in above the bar at the bottom, also once the keyboard has come up and made the page shorter. */
+const clear = (el) => {
+  const look = () => {
+    const bar = document.querySelector('.po-foot')?.getBoundingClientRect(), at = el.getBoundingClientRect();
+    if (document.activeElement === el && bar && at.bottom + 24 > bar.top) scrollBy(0, at.bottom + 24 - bar.top);
+  };
+  const v = window.visualViewport;
+  v?.addEventListener('resize', look); el.addEventListener('blur', () => v?.removeEventListener('resize', look), { once: true });
+  for (const ms of [0, 350, 700]) setTimeout(look, ms);
+};
 /** Leaves nothing of the last order open. */
 export const freshOrder = () => { over(); ui.orderLeft = false; ui.orderPick = null; ui.orderSaid = null; };
 
@@ -25,7 +35,7 @@ export function orderBoard({ o, on, mark, remove, rename, amount, closed, head, 
     const { n, unit } = quantity(r.amount), its = unit || quantity(r.asked).unit;
     const full = (text) => { const q = quantity(text); return !q.n ? '' : q.unit || !/^[\d.,/]+$/.test(q.n) ? text.trim() : `${q.n} ${its}`.trim(); };
     const field = h('input', { id: 'qty-' + r.key, type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: 40, enterkeyhint: 'done', 'aria-label': 'כמות: ' + r.name, value: n, placeholder: '–',
-      onfocus: (e) => e.target.select(), onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+      onfocus: (e) => { e.target.select(); clear(e.target); }, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
       // The press that ended the typing may be on a button: the page is drawn only after it.
       onchange: () => { if (field.value.trim() !== n) { amount(r, full(field.value), true); setTimeout(() => { if (!ui.dragging) render(); }, 350); } } });
     const step = (by, sign, what) => h('button', { id: `qty${by}-${r.key}`, 'aria-label': `${what}: ${r.name}`, disabled: by < 0 && !n, onmousedown: (e) => e.preventDefault(),
@@ -66,7 +76,7 @@ export function orderBoard({ o, on, mark, remove, rename, amount, closed, head, 
       pick || closed ? null : h('button', { class: 'po-edit', title: 'עריכת השם והכמות', 'aria-label': 'עריכת השם והכמות: ' + r.name, onclick: () => {
         if (Date.now() - dropped < 500) return;
         over({ orderName: { key: r.key, text: r.name, amount: r.amount } }); render();
-        const el = document.getElementById('po-name'); el?.focus(); el?.select();
+        const el = document.getElementById('po-name'); el?.focus(); el?.select(); if (el) clear(el);
       } }, '✎'),
       h('button', { class: 'po-grip', title: 'גרירה, או לחיצה להעברה', 'aria-label': 'העברה: ' + r.name, onclick: () => { if (Date.now() - dropped < 500) return; over({ orderMove: [r.key] }); render(); } }, h('span', { 'aria-hidden': 'true' })));
     const swipe = h('div', { class: 'po-swipe' }, h('span', {}, 'הסרה'), h('span', {}, 'הסרה'), el);
