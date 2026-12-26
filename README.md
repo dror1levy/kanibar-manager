@@ -40,6 +40,7 @@ the data is kept.
 | `cloud/` | The server function that downloads invoices from email links |
 | `cloud/staff/` | The employees' app's server (Firestore), with its tests |
 | `docs/SPEC.md` | How it works and how the data is kept |
+| `docs/logo/` | The logo: `build.py` holds the shapes and writes the SVGs and the Android vectors |
 
 ## Running it
 

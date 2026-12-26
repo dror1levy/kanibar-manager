@@ -21,6 +21,8 @@ select, input[type=search], input[type=text], input[type=number], input[type=dat
 .center { text-align: center; }
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 header .title { display: flex; align-items: baseline; gap: 12px; }
+header h1 { display: flex; align-items: center; gap: 10px; }
+header h1::before { content: ""; flex: none; width: 34px; height: 34px; border-radius: 9px; background: url("icon-192.png?v=2") center / cover; }
 header .actions { display: flex; gap: 8px; }
 nav { flex-basis: 100%; display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; white-space: nowrap; }
