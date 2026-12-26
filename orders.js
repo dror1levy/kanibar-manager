@@ -73,6 +73,32 @@ export function readSentence(text) {
   return { title, list: parts.map((x) => product(x, '')) };
 }
 
+/**
+ * Several orders as one list. `list`: [{ref, by, o}], the newest first; `take(ref, r)`: whether a line still belongs. The same product asked for
+ * in two of them, by the same words, is one line, with all its `parts` [{ref, r}] and who asked (`by`). Its amount is the one the owner
+ * set, or else the newest that was asked. In the same shape as orderOf.
+ */
+export function together(list, take = () => true) {
+  const groups = new Map(), found = new Map();
+  for (const { ref, by, o } of list) for (const g of o.groups) for (const r of g.rows.filter((x) => take(ref, x))) {
+    const words = [r.name, r.was].filter(Boolean).map(forms);
+    const hit = words.map((w) => found.get(w)).find((x) => x && !x.parts.some((p) => p.ref === ref));
+    const row = hit ?? { key: '', parts: [] };
+    if (!hit) { if (!groups.has(g.name)) groups.set(g.name, []); groups.get(g.name).push(row); }
+    row.parts.push({ ref, r, by });
+    for (const w of words) if (!found.has(w)) found.set(w, row);
+  }
+  const rows = (all) => all.map((row) => {
+    const { parts } = row, first = parts[0].r, set = parts.find((p) => p.r.amount !== p.r.asked)?.r, said = parts.filter((p) => p.r.asked), a = set ?? said[0]?.r ?? first;
+    const name = parts.find((p) => p.r.was)?.r ?? first;
+    return Object.assign(row, { key: `${parts[0].ref}/${first.key}`, name: name.name, was: name.was, amount: a.amount, asked: said[0]?.r.asked ?? '', note: [...new Set(parts.map((p) => p.r.note).filter(Boolean))].join(', '),
+      by: parts.map((p) => p.by + (said.length > 1 && p.r.asked ? ` (${p.r.asked})` : '')).join(', ') });
+  });
+  const out = [...groups].map(([name, all]) => ({ name, rows: rows(all) }));
+  return { doubt: list.some((x) => x.o.doubt), count: out.reduce((n, g) => n + g.rows.length, 0), groups: out,
+    off: list.flatMap(({ ref, by, o }) => (o.off ?? []).map((r) => ({ ...r, key: `${ref}/${r.key}`, by, parts: [{ ref, r }] }))) };
+}
+
 /** Where the phone cuts a long message (People.kept). */
 const CUT = 1500;
 const memo = new WeakMap();
@@ -156,6 +182,8 @@ const FINAL = { ם: 'מ', ן: 'נ', ץ: 'צ', ף: 'פ', ך: 'כ' };
 const root = (w) => w.replace(/["'״׳]/g, '').replace(/(ייה|יות|ות|ים|יה|ה|(?<=.{4})ת)$/, '').replace(/[םןץףך]/g, (c) => FINAL[c]).replace(/(?<=.)ו/g, '');
 const roots = (text) => String(text ?? '').split(/[\s,/.()\-–]+/).filter((w) => w && !/^(מוצר|מוצרי|מוצרים|סוגי|כל|של|עם|בלי|או|שונות)$/.test(w)).map((w) => root(w.replace(/^ו(?=.{4})/, ''))).filter((w) => w.length >= 2);
 const alike = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
+/** The same product, for one line of two: the same words in any form and order, and nothing left out, a number too. */
+const forms = (text) => String(text).split(/[\s,/.()\-–]+/).filter(Boolean).map(root).sort().join(' ');
 /** Where the owner put the same product written a little differently: עגבנייה and עגבניות, or the words in another order. Every word counts. */
 const sameWords = (text) => [...new Set(roots(text))].sort().join(' ');
 const keptAlike = (name, kept) => {

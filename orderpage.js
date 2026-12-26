@@ -71,7 +71,7 @@ export function orderBoard({ o, on, mark, remove, rename, amount, closed, head, 
         if (pick.has(r.key)) pick.delete(r.key); else pick.add(r.key);
         render();
       } }, h('span', { class: 'po-check' + (pick ? ' round' : '') }, (pick ? pick.has(r.key) : on(r)) ? '✓' : ''),
-        h('span', { class: 'po-name' }, h('span', {}, r.name), r.note ? h('small', {}, r.note) : null, !still && r.asked && r.amount !== r.asked ? h('small', {}, `בהודעה: ${quantity(r.amount).unit === quantity(r.asked).unit ? quantity(r.asked).n : r.asked}`) : null), still && r.amount ? h('b', {}, h('bdi', {}, r.amount)) : null),
+        h('span', { class: 'po-name' }, h('span', {}, r.name), r.note ? h('small', {}, r.note) : null, r.by ? h('small', { class: 'po-by' }, r.by) : null, !still && r.asked && r.amount !== r.asked ? h('small', {}, `בהודעה: ${quantity(r.amount).unit === quantity(r.asked).unit ? quantity(r.asked).n : r.asked}`) : null), still && r.amount ? h('b', {}, h('bdi', {}, r.amount)) : null),
       still ? null : qty(r),
       pick || closed ? null : h('button', { class: 'po-edit', title: 'עריכת השם והכמות', 'aria-label': 'עריכת השם והכמות: ' + r.name, onclick: () => {
         if (Date.now() - dropped < 500) return;
@@ -102,7 +102,7 @@ export function orderBoard({ o, on, mark, remove, rename, amount, closed, head, 
     all.length ? h('section', { class: 'po-loose', 'data-place': '' }, looseShown.length ? h('h2', { class: 'pp-title' }, `עוד לא שויכו (${loose.length})`) : null, byHead.map((x) => heading(x))) : byHead.map((x) => heading(x)),
     all.map(section),
     o.off.length ? h('details', { class: 'po-off', open: !!ui.open?.orderOff, ontoggle: (e) => { (ui.open ??= {}).orderOff = e.target.open; } }, h('summary', {}, `הוסרו מהרשימה (${o.off.length})`),
-      o.off.map((r) => h('div', {}, h('span', {}, r.name), closed ? null : h('button', { class: 'link', onclick: () => remove(r, false) }, 'החזרה')))) : null,
+      o.off.map((r) => h('div', {}, h('span', {}, r.name), r.by ? h('small', {}, r.by) : null, closed ? null : h('button', { class: 'link', onclick: () => remove(r, false) }, 'החזרה')))) : null,
     h('button', { class: 'po-new', 'data-place': '+', onclick: () => { over({ placeForm: { name: '', sells: '', phone: '' } }); render(); } }, '＋ ספק או קטגוריה'),
     foot());
 

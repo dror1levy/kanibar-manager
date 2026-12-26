@@ -4,7 +4,7 @@
 import { fmtDate, h, uid } from './dom.js';
 import { inAndroidApp, WA_NOW, WA_SCREEN } from './importer.js';
 import { freshOrder, orderBoard } from './orderpage.js';
-import { counted, named, orderOf, without } from './orders.js';
+import { counted, named, orderOf, together, without } from './orders.js';
 import { byDue, chatFile, dropSummary, freshSummaries, loadGroups, loadSummaries, notesOf, running, sendPeople, sideOf, waiting, waPhone, watchRun } from './peoplesync.js';
 import { data, note, render, ui } from './state.js';
 import { save } from './store.js';
@@ -29,6 +29,7 @@ export function peopleTab() {
     const i = summaryOf(ui.person)?.items?.find((x) => x.id === ui.personOrder);
     if (i && orderOf(i)) return orderPage(ui.person, p, i);
   }
+  if (!p && ui.personOrder === ALL) return shortagesPage();
   return p ? personPage(ui.person, p) : overview();
 }
 
@@ -43,7 +44,9 @@ function overview() {
   const since = new Date(Date.now() - NEWS_DAYS * 864e5).toLocaleDateString('sv');
   const items = (side) => of.flatMap(({ id, p, n }) => n[side].map((i) => ({ id, p, i }))).filter((x) => side !== 'news' || !x.i.date || x.i.date >= since)
     .sort((a, b) => (side === 'news' ? (b.i.date ?? '').localeCompare(a.i.date ?? '') : byDue(a.i, b.i)));
-  const side = SIDES[ui.personSide] ? ui.personSide : 'me', shown = items(side), loaded = Object.keys(ui.people?.by ?? {}).length > 0 || (!!ui.people?.at && !ui.people.error);
+  // The orders that wait for him are one list.
+  const all1 = shortages(), sideItems = (k) => (k === 'me' ? items(k).filter((x) => !orderOf(x.i)) : items(k)), one = all1.o.count ? 1 : 0;
+  const side = SIDES[ui.personSide] ? ui.personSide : 'me', shown = sideItems(side), loaded = Object.keys(ui.people?.by ?? {}).length > 0 || (!!ui.people?.at && !ui.people.error);
   return h('div', { class: 'people' },
     h('div', { class: 'people-bar' },
       all.length ? (inAndroidApp() ? readNow() : refresh()) : null,
@@ -51,9 +54,10 @@ function overview() {
     all.length ? runLine() : null,
     ui.people?.error ? h('div', { class: 'msg error' }, h('span', { class: 'msg-text' }, 'הסיכומים לא נטענו: ' + ui.people.error)) : null,
     !all.length ? h('div', { class: 'card center' }, h('p', {}, 'כאן יהיה כל מה שצריך לטפל בו מהוואטסאפ עם האנשים של המסעדה.'), h('p', { class: 'muted' }, 'מוסיפים אדם עם מספר הטלפון שלו, ובכל בוקר הטלפון קורא את ההודעות החדשות.')) : [
-      h('div', { class: 'pp-sides' }, Object.entries(SIDES).map(([k, label]) => h('button', { class: k === side ? 'on' : '', 'aria-pressed': String(k === side), onclick: () => { ui.personSide = k; render(); } }, label, ' ', loaded ? h('span', {}, items(k).length) : null))),
+      h('div', { class: 'pp-sides' }, Object.entries(SIDES).map(([k, label]) => h('button', { class: k === side ? 'on' : '', 'aria-pressed': String(k === side), onclick: () => { ui.personSide = k; render(); } }, label, ' ', loaded ? h('span', {}, sideItems(k).length + (k === 'me' ? one : 0)) : null))),
       loaded ? null : h('p', { class: 'muted' }, ui.people?.loading ? 'טוען...' : ['הפריטים עוד לא נטענו. ', h('button', { class: 'link', onclick: () => { loadSummaries().then(render); render(); } }, 'לטעינה')]),
-      shown.length ? notes(shown, true) : loaded ? h('p', { class: 'muted pp-none' }, NONE[side]) : null,
+      side === 'me' && one ? shortagesCard(all1) : null,
+      shown.length ? notes(shown, true) : side === 'me' && one ? null : loaded ? h('p', { class: 'muted pp-none' }, NONE[side]) : null,
       h('h2', { class: 'pp-title' }, 'אנשים'),
       h('div', { class: 'pp-list' }, of.map(({ id, p, n }) => h('button', { class: 'person', onclick: () => go(id) }, face(id, p), h('b', {}, p.name),
         n.me.length ? h('span', { class: 'tab-badge', title: 'דברים שמחכים לך' }, n.me.length) : null)))]);
@@ -149,45 +153,103 @@ function orderCard(id, p, i) {
     h('span', {}, `${sender(p, i)}. ` + (n === o.count ? 'הכול סומן' : `נשארו ${o.count - n} מוצרים`)), progress(n, o.count));
 }
 
+// What the owner does to an order, on the person as they are now. A tick keeps when it was made.
+function markIn(now, i, keys, yes) {
+  // From a list closed as a whole, every product counts as ticked.
+  const all = orderNow(now, i).groups.flatMap((g) => g.rows), was = now.done?.[i.id] ? Object.fromEntries(all.map((r) => [r.key, now.ticks?.[i.id]?.[r.key] ?? 1])) : { ...now.ticks?.[i.id] };
+  for (const k of keys) if (yes) was[k] = Date.now(); else delete was[k];
+  now.ticks = { ...now.ticks, [i.id]: was };
+  now.done = { ...now.done };
+  if (all.every((r) => was[r.key])) now.done[i.id] ??= Date.now(); else delete now.done[i.id];
+}
+/** Taking a product off a list, or back. What is left may then be all ticked. */
+function removeIn(now, i, key, yes) {
+  const gone = { ...now.removed?.[i.id] };
+  if (yes) gone[key] = 1; else delete gone[key];
+  now.removed = { ...now.removed, [i.id]: gone };
+  const rows = without(orderOf(i), gone).groups.flatMap((g) => g.rows), t = now.ticks?.[i.id] ?? {};
+  now.done = { ...now.done };
+  if (rows.every((x) => t[x.key])) now.done[i.id] ??= Date.now(); else if (!yes) delete now.done[i.id];
+}
+/** Another name for a product, in this order only; '' brings back the one in the message. */
+function renameIn(now, i, r, name) {
+  const names = { ...now.named?.[i.id] };
+  if (name && name !== (r.was ?? r.name)) names[r.key] = name; else delete names[r.key];
+  now.named = { ...now.named, [i.id]: names };
+}
+/** Another amount, '' for none. */
+function amountIn(now, i, r, text) {
+  const all = { ...now.amounts?.[i.id] };
+  if (text !== r.asked) all[r.key] = text; else delete all[r.key];
+  now.amounts = { ...now.amounts, [i.id]: all };
+}
+
+/** All the orders that wait for the owner, as one list (owner, 2026-12-27). What was ticked stays in it until the day is over. */
+const ALL = 'all';
+function shortages() {
+  const dayStart = new Date().setHours(0, 0, 0, 0), list = [];
+  for (const [id, p] of Object.entries(data.people ?? {})) for (const i of summaryOf(id)?.items ?? []) {
+    if (i.closed || !orderOf(i) || sideOf(p, i) !== 'me') continue;
+    const t = p.ticks?.[i.id] ?? {}, done = !!p.done?.[i.id];
+    if (done && !Object.values(t).some((x) => x >= dayStart)) continue;
+    const at = i.from?.length ? Math.max(...i.from.map((m) => m.at)) : Date.parse(i.date) || 0;
+    const day = i.from?.length || i.date ? short(new Date(at).toLocaleDateString('sv')) : '';
+    list.push({ ref: `${id}/${i.id}`, id, i, p, t, done, at, day, by: [p.name, day].filter(Boolean).join(' '), o: orderNow(p, i) });
+  }
+  list.sort((a, b) => b.at - a.at);
+  const from = new Map(list.map((x) => [x.ref, x])), ticked = (part) => { const x = from.get(part.ref); return x.t[part.r.key]; };
+  const o = together(list.map((x) => (x.done ? { ...x, o: { ...x.o, off: [] } } : x)), (ref, r) => { const x = from.get(ref), t = x.t[r.key]; return t ? t >= dayStart : !x.done; });
+  o.title = 'מוצרים חסרים';
+  const on = (r) => r.parts.every(ticked), n = o.groups.reduce((k, g) => k + g.rows.filter(on).length, 0);
+  return { list, open: list.filter((x) => !x.done), from, o, on, n };
+}
+function shortagesCard({ open, o, n }) {
+  const who = [...new Set(open.map((x) => x.p.name))];
+  return h('button', { class: 'po-card' + (n === o.count ? ' done' : ''), onclick: () => { ui.person = null; ui.personOrder = ALL; freshOrder(); render(); scrollTo(0, 0); } },
+    h('span', { class: 'po-top' }, h('b', {}, o.title), h('b', {}, `${n}/${o.count}`)),
+    h('span', {}, who.length ? 'מתוך ההודעות של ' + who.join(', ') : 'הכול סומן'), progress(n, o.count));
+}
+function shortagesPage() {
+  const { open, from, o, on, n } = shortages(), src = (ui.pnOpen ??= new Set());
+  /** Does the same to every message a product came from, and saves once. */
+  const each = (rows, how, quiet) => {
+    const by = new Map();
+    for (const r of rows) for (const part of r.parts) by.set(part.ref, [...(by.get(part.ref) ?? []), part.r]);
+    for (const [ref, list] of by) { const { id, i } = from.get(ref), now = data.people?.[id]; if (now) how(now, i, list); }
+    if (quiet) save(); else keep();
+  };
+  const shown = src.has(ALL), toggle = (k) => () => { if (src.has(k)) src.delete(k); else src.add(k); render(); };
+  return orderBoard({ o, on, closed: false,
+    mark: (rows, yes) => { ui.orderSaid = null; each(rows, (now, i, list) => markIn(now, i, list.map((r) => r.key), yes)); },
+    remove: (r, yes) => each([r], (now, i, list) => list.forEach((x) => removeIn(now, i, x.key, yes))),
+    rename: (r, name) => each([r], (now, i, list) => list.forEach((x) => renameIn(now, i, x, name))),
+    amount: (r, text, quiet) => { r.amount = text; each([r], (now, i, list) => list.forEach((x) => amountIn(now, i, x, text)), quiet); },
+    head: h('div', { class: 'po-head' },
+      h('div', { class: 'po-line' }, h('button', { class: 'po-back', 'aria-label': 'חזרה', onclick: () => history.back() }, '→'),
+        h('div', {}, h('h2', {}, o.title), h('div', {}, open.length === 1 ? 'מהודעה אחת' : `מ-${open.length} הודעות`)), h('b', { class: 'po-count' }, `${n}/${o.count}`)), progress(n, o.count)),
+    tools: open.length ? h('button', { class: 'link', 'aria-expanded': String(shown), onclick: toggle(ALL) }, `ההודעות (${open.length})`) : null,
+    below: shown ? h('div', { class: 'card po-from' }, open.map((x) => h('div', {},
+      h('div', { class: 'po-line' }, h('button', { class: 'link', 'aria-expanded': String(src.has(x.ref)), onclick: toggle(x.ref) }, x.by), h('span', { class: 'muted small' }, x.o.count === 1 ? 'מוצר אחד' : `${x.o.count} מוצרים`),
+        h('button', { onclick: () => { if (confirm(`להוריד מהרשימה את מה שנשאר מההודעה של ${x.by}?\n\nההודעה תעבור ל"טופל" בדף של ${x.p.name}.`)) change(x.id, (now) => { now.done = { ...now.done, [x.i.id]: Date.now() }; }); } }, 'סגירה')),
+      x.o.doubt ? h('p', { class: 'po-doubt' }, 'החלוקה למוצרים ולקבוצות היא ניחוש. כדאי להשוות להודעה המקורית לפני ששולחים.') : null,
+      src.has(x.ref) ? details(x.id, x.p, x.i, 'me', false) : null))) : null,
+    gone: h('p', { class: 'po-said center', role: 'status' }, o.count ? 'הכול סומן. מה שסומן יישאר כאן עד סוף היום.' : 'אין מוצרים חסרים.') });
+}
+
 /** An order on a page of its own (orderpage.js): what surrounds the products, and ticking them. */
 function orderPage(id, p, i) {
   const o = orderNow(p, i), done = !!p.done?.[i.id], closed = done || !!i.closed, t = p.ticks?.[i.id] ?? {};
   const n = ticked(p, i), left = o.count - n, src = (ui.pnOpen ??= new Set());
   // Open from the start when the division is a guess, to compare with.
   const shown = src.has(i.id) !== o.doubt;
-  const mark = (rows, yes) => { if (i.closed) return; ui.orderSaid = null; change(id, (now) => {
-    // From a list closed as a whole, every product counts as ticked.
-    const all = o.groups.flatMap((g) => g.rows), was = now.done?.[i.id] ? Object.fromEntries(all.map((r) => [r.key, 1])) : { ...now.ticks?.[i.id] };
-    for (const r of rows) if (yes) was[r.key] = 1; else delete was[r.key];
-    now.ticks = { ...now.ticks, [i.id]: was };
-    now.done = { ...now.done };
-    if (all.every((r) => was[r.key])) now.done[i.id] ??= Date.now(); else delete now.done[i.id];
-  }); };
-  // Taking a product off a list, or back. What is left may then be all ticked.
-  const remove = (r, yes) => change(id, (now) => {
-    const gone = { ...now.removed?.[i.id] };
-    if (yes) gone[r.key] = 1; else delete gone[r.key];
-    now.removed = { ...now.removed, [i.id]: gone };
-    const rows = without(orderOf(i), gone).groups.flatMap((g) => g.rows), t = now.ticks?.[i.id] ?? {};
-    now.done = { ...now.done };
-    if (rows.every((x) => t[x.key])) now.done[i.id] ??= Date.now(); else if (!yes) delete now.done[i.id];
-  });
-  /** Another name for a product, in this order only; '' brings back the one in the message. */
-  const rename = (r, name) => change(id, (now) => {
-    const names = { ...now.named?.[i.id] };
-    if (name && name !== (r.was ?? r.name)) names[r.key] = name; else delete names[r.key];
-    now.named = { ...now.named, [i.id]: names };
-  });
-  /** Another amount, '' for none. `quiet`: without drawing the page, while a finger may be on its way to a button. */
+  const mark = (rows, yes) => { if (i.closed) return; ui.orderSaid = null; change(id, (now) => markIn(now, i, rows.map((r) => r.key), yes)); };
+  const remove = (r, yes) => change(id, (now) => removeIn(now, i, r.key, yes));
+  const rename = (r, name) => change(id, (now) => renameIn(now, i, r, name));
+  /** `quiet`: without drawing the page, while a finger may be on its way to a button. */
   const amount = (r, text, quiet) => {
-    const how = (now) => {
-      const all = { ...now.amounts?.[i.id] };
-      if (text !== r.asked) all[r.key] = text; else delete all[r.key];
-      now.amounts = { ...now.amounts, [i.id]: all };
-    };
     r.amount = text;
-    if (!quiet) return change(id, how);
-    const now = data.people?.[id]; if (now) { how(now); save(); }
+    if (!quiet) return change(id, (now) => amountIn(now, i, r, text));
+    const now = data.people?.[id]; if (now) { amountIn(now, i, r, text); save(); }
   };
   return orderBoard({ o, mark, remove, rename, amount, on: (r) => closed || !!t[r.key], closed: !!i.closed,
     head: h('div', { class: 'po-head' },

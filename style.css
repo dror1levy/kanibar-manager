@@ -881,12 +881,18 @@ table.staff td:last-child { white-space: nowrap; }
 .po-off { margin-top: 12px; padding: 0 6px; }
 .po-off summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--muted); }
 .po-off div { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.po-off small { flex: 1; margin-inline-start: 8px; color: var(--muted); }
 .po-off div span { text-decoration: line-through; color: var(--muted); }
 .po-off .link { min-height: 44px; }
 .po-swipe + .po-swipe, .po-ask + .po-swipe, .po-swipe + .po-ask { border-top: 1px solid #efece5; }
 .po-check { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid #8b877e; border-radius: 7px; color: #fff; font-size: 14px; line-height: 1; }
 .po-name { flex: 1; min-width: 0; font-weight: 500; }
 .po-name small { display: block; font-size: 13.5px; font-weight: 400; color: var(--muted); }
+.po-name .po-by { font-size: 12.5px; }
+.po-from > div + div { border-top: 1px solid var(--line); }
+.po-from .po-line { min-height: 52px; }
+.po-from .po-line > :first-child { flex: 1; text-align: start; min-height: 44px; }
+.po-from .po-line button:not(.link) { min-height: 40px; }
 .po-row.on .po-check { background: var(--ok); border-color: var(--ok); }
 .po-row.on { color: var(--muted); }
 .po-row.on .po-name > span { text-decoration: line-through; }
