@@ -102,6 +102,12 @@ function work(i) {
   return { doubt: !!got.guess, title: title || (i.list || i.text.length <= 50 ? i.text : 'רשימת מוצרים'), count: list.length, groups: [...groups].map(([name, rows]) => ({ name, rows })) };
 }
 
+/** An order with the names the owner gave its products (`names`: key -> name). `was`: how the message has it. The keys stay, and with them the ticks. */
+export function named(order, names) {
+  if (!names || !Object.keys(names).length) return order;
+  return { ...order, groups: order.groups.map((g) => ({ ...g, rows: g.rows.map((r) => (names[r.key] ? { ...r, name: names[r.key], was: r.name } : r)) })) };
+}
+
 /** The order without the products taken off it (`gone`: key -> 1), and those that were: {...order, count, groups, off}. */
 export function without(order, gone) {
   if (!gone || !Object.keys(gone).length) return { ...order, off: [] };

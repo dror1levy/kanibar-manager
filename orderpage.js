@@ -9,18 +9,33 @@ import { save } from './store.js';
 
 const places = () => Object.entries(data.orderPlaces ?? {}).map(([id, x]) => ({ id, ...x })).sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
 /** What is open over the order, one thing at a time; back closes it (history.js). */
-const over = (what = {}) => { ui.orderMove = null; ui.placeForm = null; ui.orderSend = null; ui.orderDrop = null; Object.assign(ui, what); };
+const over = (what = {}) => { ui.orderMove = null; ui.placeForm = null; ui.orderSend = null; ui.orderDrop = null; ui.orderName = null; Object.assign(ui, what); };
 const keep = () => { save(); render(); };
 /** Leaves nothing of the last order open. */
 export const freshOrder = () => { over(); ui.orderLeft = false; ui.orderPick = null; ui.orderSaid = null; };
 
-/** `on`: whether a product is ticked. `mark(rows, yes)`: ticks. `remove(row, yes)`: takes off the list, or back. `head`, `tools`, `below`: what people.js puts around. */
-export function orderBoard({ o, on, mark, remove, closed, head, tools, below, gone }) {
+/** `on`: whether a product is ticked. `mark(rows, yes)`: ticks. `remove(row, yes)`: takes off the list, or back. `rename(row, name)`: another name, '' for the message's. `head`, `tools`, `below`: what people.js puts around. */
+export function orderBoard({ o, on, mark, remove, rename, closed, head, tools, below, gone }) {
   if (ui.placeForm) return h('div', { class: 'people po' }, placeForm(o));
   const all = places(), at = (r, g) => placeOf(r.name, g.name, all, data.productPlace, norm(r.name)), pick = ui.orderPick;
   const rows = o.groups.flatMap((g) => g.rows.map((r) => ({ r, g, place: at(r, g) }))), left = rows.filter((x) => !on(x.r));
   const seen = (x) => !ui.orderLeft || !on(x.r);
-  const row = ({ r }) => {
+  const nameForm = (r, place) => {
+    const f = ui.orderName, close = () => { over(); render(); };
+    const store = () => {
+      const name = f.text.trim().replace(/\s+/g, ' '), to = name || (r.was ?? r.name);
+      // It stays where it stood, unless the new name has a place of its own already.
+      if (place && norm(to) !== norm(r.name) && data.productPlace?.[norm(to)] == null) put([to], place);
+      over(); rename(r, name);
+    };
+    return h('div', { class: 'po-ask po-rename' },
+      h('input', { id: 'po-name', type: 'text', 'aria-label': 'שם המוצר', value: f.text, placeholder: r.was ?? r.name, maxlength: 120, autocomplete: 'off', enterkeyhint: 'done', oninput: (e) => { f.text = e.target.value; },
+        onkeydown: (e) => { if (e.isComposing) return; if (e.key === 'Enter') store(); else if (e.key === 'Escape') { e.stopPropagation(); close(); } } }),
+      h('button', { class: 'primary', onclick: store }, 'שמירה'), h('button', { onclick: close }, 'ביטול'),
+      r.was ? h('small', {}, `בהודעה: ${r.was}. שדה ריק מחזיר את השם הזה.`) : null);
+  };
+  const row = ({ r, place }) => {
+    if (ui.orderName?.key === r.key) return nameForm(r, place);
     if (ui.orderDrop === r.key) return h('div', { class: 'po-ask', role: 'alertdialog', 'aria-label': 'הסרת מוצר' }, h('span', {}, `להסיר את "${r.name}" מהרשימה?`),
       h('button', { class: 'po-yes', onclick: () => { over(); ui.orderPick?.delete(r.key); remove(r, true); } }, 'הסרה'), h('button', { onclick: () => { over(); render(); } }, 'ביטול'));
     const el = h('div', { class: 'po-row' + (on(r) ? ' on' : '') + (pick?.has(r.key) ? ' picked' : '') },
@@ -31,6 +46,11 @@ export function orderBoard({ o, on, mark, remove, closed, head, tools, below, go
         render();
       } }, h('span', { class: 'po-check' + (pick ? ' round' : '') }, (pick ? pick.has(r.key) : on(r)) ? '✓' : ''),
         h('span', { class: 'po-name' }, h('span', {}, r.name), r.note ? h('small', {}, r.note) : null), r.amount ? h('b', {}, h('bdi', {}, r.amount)) : null),
+      pick || closed ? null : h('button', { class: 'po-edit', title: 'עריכת השם', 'aria-label': 'עריכת השם: ' + r.name, onclick: () => {
+        if (Date.now() - dropped < 500) return;
+        over({ orderName: { key: r.key, text: r.name } }); render();
+        const el = document.getElementById('po-name'); el?.focus(); el?.select();
+      } }, '✎'),
       h('button', { class: 'po-grip', title: 'גרירה, או לחיצה להעברה', 'aria-label': 'העברה: ' + r.name, onclick: () => { if (Date.now() - dropped < 500) return; over({ orderMove: [r.key] }); render(); } }, h('span', { 'aria-hidden': 'true' })));
     const swipe = h('div', { class: 'po-swipe' }, h('span', {}, 'הסרה'), h('span', {}, 'הסרה'), el);
     dragging(el, () => (pick?.has(r.key) ? rows.filter((x) => pick.has(x.r.key)) : [{ r }]).map((x) => x.r), closed ? null : () => { over({ orderDrop: r.key }); render(); });
@@ -104,7 +124,7 @@ let dropped = 0;
  */
 function dragging(el, rowsOf, away) {
   let from = null, ghost = null, panel = null, target = null, timer = 0;
-  const stop = () => { clearTimeout(timer); el.style.transform = ''; el.classList.remove('sliding', 'far'); ghost?.remove(); panel?.remove(); target?.classList.remove('over'); document.body.classList.remove('po-dragging'); from = ghost = panel = target = null; ui.dragging = false; };
+  const stop = () => { clearTimeout(timer); listen(false); el.style.transform = ''; el.classList.remove('sliding', 'far'); ghost?.remove(); panel?.remove(); target?.classList.remove('over'); document.body.classList.remove('po-dragging'); from = ghost = panel = target = null; ui.dragging = false; };
   const begin = () => {
     const rows = rowsOf();
     ui.dragging = true;
@@ -112,9 +132,7 @@ function dragging(el, rowsOf, away) {
     panel = h('div', { class: 'po-panel' }, tiles());
     document.body.append(panel, ghost); document.body.classList.add('po-dragging');
     navigator.vibrate?.(15);
-    // The page may be drawn anew under the finger: the ghost, outside of it, goes on getting the moves.
     try { ghost.setPointerCapture(from.id); } catch { /* the finger is already up */ }
-    for (const [type, act] of [['pointermove', move], ['pointerup', up], ['pointercancel', cancel]]) ghost.addEventListener(type, act);
     from.rows = rows; place(from.x, from.y);
   };
   /** Slid far enough to mean it. */
@@ -133,7 +151,7 @@ function dragging(el, rowsOf, away) {
       try { el.setPointerCapture(from.id); } catch { /* the finger is already up */ }
     }
     if (from.side) { el.style.transform = `translateX(${dx}px)`; el.classList.toggle('far', gone(dx)); return; }
-    if (far && from.now) { from.x = e.clientX; from.y = e.clientY; begin(); } else if (far) { clearTimeout(timer); from = null; }
+    if (far && from.now) { from.x = e.clientX; from.y = e.clientY; begin(); } else if (far) stop();
   };
   const up = (e) => {
     if (!from || e.pointerId !== from.id) return;
@@ -144,14 +162,16 @@ function dragging(el, rowsOf, away) {
     dropped = Date.now(); stop();
     if (to != null) drop(rows, to);
   };
-  const cancel = () => stop();
+  const cancel = (e) => { if (e.pointerId === from?.id) stop(); };
+  // The page may be drawn anew under the finger, the line with it: the window goes on getting the moves.
+  const listen = (yes) => { for (const [type, act] of [['pointermove', move], ['pointerup', up], ['pointercancel', cancel]]) window[yes ? 'addEventListener' : 'removeEventListener'](type, act); };
   el.addEventListener('pointerdown', (e) => {
     if (e.button || from) return;
+    listen(true);
     from = { id: e.pointerId, x: e.clientX, y: e.clientY, grip: !!e.target.closest('.po-grip') };
     from.now = from.grip || e.pointerType === 'mouse';
     if (!from.now) timer = setTimeout(() => from && begin(), 380);
   });
-  el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', cancel);
   // Once a line is held, the finger moves it and not the page.
   el.addEventListener('touchmove', (e) => { if (ghost && e.cancelable) e.preventDefault(); }, { passive: false });
   el.addEventListener('contextmenu', (e) => { if (ghost || from) e.preventDefault(); });

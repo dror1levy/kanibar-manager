@@ -136,7 +136,7 @@ use the content and people may read it: everyone's chats go to the free Gemini).
 `People.kt` holds the phone's rules and `PeopleWorker` runs them.
 
 - **Who:** picked on the site, `data.people` by id: `name`, `kind`, `phones` (as WhatsApp keeps them), `groups` (jids picked from the phone's list, or a name typed; `groupNames` to show them), `supplier`
-  (its key), `notes`, `done` (note id -> time), `ticks`, `moved`, `removed`. The invoices' contacts are another list. The phone gets it as a file of its own
+  (its key), `notes`, `done` (note id -> time), `ticks`, `moved`, `removed`, `named`. The invoices' contacts are another list. The phone gets it as a file of its own
   (`role=wa-people`), without the notes, ticks and moves. On the phone a number is picked with the browser's contact picker, which the computer
   does not have. The groups come from a list the phone leaves on every run (`role=wa-groups`), also when nobody was picked yet.
 - **The screen** (owner, 2026-12-26, picked from three mockups): three parts by whose move it is (`sideOf`): "עליי" (his, or nobody named), "מחכה להם", and "עדכונים"
@@ -151,7 +151,8 @@ use the content and people may read it: everyone's chats go to the free Gemini).
 - **Suppliers and categories of orders** (owner, 2026-12-26; `orderpage.js`): his own list, `data.orderPlaces` (id -> `name, sells, phone, n`), never in the code. The order page shows the products under them, and the rest under
   "עוד לא שויכו" by the message's headings. A product is moved by dragging (its handle, a long press, a mouse) onto big squares that come up at the bottom, or by a press on the handle, for several together or a whole heading.
   Where it was put is kept by its name for every order (`data.productPlace`: name -> id, '' for none). One never moved goes by the words of `sells` (`placeOf`). Each has a button that sends only its own.
-  A line pulled sideways asks to be taken off the list (owner, 2026-12-26); after a yes it is out of the counts and of what is sent (`removed`: note id -> product -> 1), and stands under "הוסרו מהרשימה", from where it can come back. An order that somebody sent is the owner's to do, one that he sent waits for them.
+  A line pulled sideways asks to be taken off the list (owner, 2026-12-26); after a yes it is out of the counts and of what is sent (`removed`: note id -> product -> 1), and stands under "הוסרו מהרשימה", from where it can come back.
+  The pencil on a line gives the product another name (owner, 2026-12-26), in this order only (`named`: note id -> product -> name), also in what is sent; its tick and its place stay. An order that somebody sent is the owner's to do, one that he sent waits for them.
 - **On the phone:** off until the switch in the WhatsApp screen is turned on. Every morning, after the night's backup (or "run now"),
   the new messages of those chats, the owner's too, go to Gemini with the notes so far; the first time, 90 days back. Numbers
   of 6 digits and more are taken out of the text before sending (`People.scrub`). What is saved of them is below.
