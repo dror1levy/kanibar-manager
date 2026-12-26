@@ -20,7 +20,7 @@ What each part does and how the data is kept: `docs/SPEC.md`. File map: `README.
 A push to `master` publishes to <https://dror1levy.github.io/kanibar-manager/>.
 
 1. `deno lint --rules-exclude=no-unused-vars,no-window,no-window-prefix,no-inner-declarations,prefer-const,no-empty,no-cond-assign,no-control-regex,no-explicit-any --ignore=.claude,staff,cloud,android,sw.js,reader.js .`
-   `orders.js` changed: also `deno test tests/`. A list that came out wrong on real data is added there first, its shape kept and its words replaced.
+   `orders.js` or `pay.js` changed: also `deno test tests/`. A list that came out wrong on real data is added there first, its shape kept and its words replaced.
 2. Any script changed: raise the one number they all share in `index.html` (the import map and the `app.js` line)
    with `sed -i 's/\.js?v=OLD/.js?v=NEW/' index.html`. Never one of them alone: phones look for a new version by it.
    `style.css` has its own. Imports between the modules carry no `?v=`.

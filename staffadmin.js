@@ -8,7 +8,7 @@ const STAFF_URL = ['localhost', '127.0.0.1'].includes(location.hostname) ? new U
   : 'https://dror1levy.github.io/kanibar-staff/';
 const SENT = 'kanibar-staff-catalog';
 
-async function call(token, op, body = {}) {
+export async function call(token, op, body = {}) {
   const r = await fetch(CONFIG.staff, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ op, ...body }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(r.status === 401 ? 'השרת של אפליקציית העובדים לא זיהה את ההתחברות. התחבר מחדש.' : j.error ?? `שגיאה ${r.status}`);
