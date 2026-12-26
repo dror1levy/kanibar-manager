@@ -647,3 +647,4 @@ table.staff td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-a
 table.staff td:last-child { white-space: nowrap; }
 .staff-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
 .staff-add label { display: inline-flex; gap: 4px; align-items: center; }
+.row-links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 2px; }

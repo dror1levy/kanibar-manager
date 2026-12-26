@@ -10,7 +10,7 @@ another file is named.
 | --- | --- |
 | סיכום לפי קטגוריה | For the report picked in the invoices tab (see Reports below): total expenses, VAT, documents by type, and expenses by category. Red flags (receipts with no tax invoice) as their own figure |
 | הוצאות קבועות | Rent, electricity, water, municipal tax (ארנונה), phone, gas: month by month for each place, with missing months marked |
-| כל החשבוניות | Every document of one two-month report (the report picker, see Reports below), with filters (category, place, type, source, supplier, search). Each filter that leaves something out is colored. Only one filter list is open at a time. Sub-tabs: טופלו, לבדיקה, לא נספרו, and נמחקו (only once something was deleted) |
+| כל החשבוניות | Every document of one two-month report (the report picker, see Reports below), with filters (category, place, type, source, supplier, search). Each filter that leaves something out is colored. Only one filter list is open at a time. Sub-tabs: טופלו, לבדיקה, לא נספרו, and נמחקו (only once something was deleted), all in the same table with the same filters. Beside טופלו, each also has a filter by reason (duplicate, waiting for approval...), and picking one reason shows its explanation; the actions are in the file panel |
 | ספקים לפי חודש | Suppliers by month |
 | הכנסות מפלטפורמות | Delivery platforms (Wolt, 10bis...): orders, fees and payouts, checked against the signed agreements |
 | ספקים | One supplier: purchases, deliveries, delivery notes and how they match the monthly invoice, every order, and its products |
@@ -36,7 +36,9 @@ warning under the report row in its panel, and a line in the message after a man
 
 The invoices tab (טופלו) and the summary show one report, picked at the top: by default the one being prepared,
 which is the report two weeks ago fell in (so in the first half of January it is still Nov-Dec), with steps to
-the reports before and after, and "all reports". The CSV export has the report as a column. The other tabs keep the year and month filters.
+the reports before and after, and "all reports". The CSV export has the report as a column.
+לבדיקה, לא נספרו and נמחקו have the same picker with a pick of their own, "all reports" at first, so nothing that waits is missed.
+The other tabs keep the year and month filters.
 
 **חבילה לרואה חשבון** (button by the export, on one report): a box with the report's counts (documents counted,
 how many are dated outside it, how many still wait in לבדיקה, and what is not counted, by reason) and a button that
