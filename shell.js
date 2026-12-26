@@ -14,7 +14,7 @@ import { income } from './income.js';
 import { view } from './invoices.js';
 import { meatTab } from './meattab.js';
 import { goTab, navTabs, subTabs, syncState } from './nav.js';
-import { exportCsv, packageCard } from './package.js';
+import { exportCsv, packageCard, filing } from './package.js';
 import { viewer } from './panel.js';
 import { peopleTab } from './people.js';
 import { openSheet, phoneFilters, phoneSheet, phoneToast } from './phone.js';
@@ -149,7 +149,7 @@ function filters(all) {
   if (ui.tab === 'income') return periodBar(all);
   const years = [...new Set(all.map((i) => i.date?.slice(0, 4)).filter(Boolean))].sort().reverse();
   const aside = ASIDE_TABS.includes(ui.tab), done = ui.tab === 'list', list = done || aside, byReport = REPORT_TABS.includes(ui.tab);
-  const docs = aside ? asideDocs(all, ui.tab) : all.filter((i) => i.counted);
+  const docs = aside ? asideDocs(all, ui.tab) : all.filter((i) => i.counted), file = done ? filing(all) : null;
   const dated = !byReport && !['suppliers', 'products'].includes(ui.tab); // the suppliers pages have their own dates
   const on = (dated && (picked('year').length || picked('month').length)) || (list && (['category', 'location', 'type', 'source'].some((k) => picked(k).length) || ui.hiddenSuppliers?.length || ui.search)) ||
     (done && ui.showAll) || (aside && (picked('why-' + ui.tab).length || ui.asideRep));
@@ -163,7 +163,8 @@ function filters(all) {
     done ? h('label', { class: 'check show-all' + (ui.showAll ? ' on' : '') }, h('input', { type: 'checkbox', checked: !!ui.showAll, onchange: (e) => { ui.showAll = e.target.checked; render(); } }), 'הצג גם מה שלא נספר') : null,
     on ? h('button', { class: 'clear-filters', onclick: clearFilters, title: 'מבטל את כל הסינונים' }, '✕ נקה סינון') : null,
     h('button', { onclick: () => exportCsv(list ? exportDocs(all) : docs.filter(inPeriod)) }, 'ייצוא לאקסל (CSV)'),
-    done && shownReport() !== 'all' ? h('button', { class: ui.pkg ? 'on' : null, title: 'תיקייה ב-Drive עם כל המסמכים של הדיווח ורשימה שלהם', onclick: () => { ui.pkg = !ui.pkg; ui.shared = null; render(); } }, 'חבילה לרואה חשבון') : null);
+    done && shownReport() !== 'all' ? h('button', { class: ui.pkg ? 'on' : null, title: 'תיקייה ב-Drive עם כל המסמכים של הדיווח ורשימה שלהם', onclick: () => { ui.pkg = !ui.pkg; ui.shared = null; render(); } }, 'חבילה לרואה חשבון') : null,
+    file ? h('button', { class: file.filed ? 'on' : null, title: file.title, onclick: file.act }, file.label) : null);
 }
 function body(rows, all) {
   if (ui.tab === 'summary') return summary(rows);

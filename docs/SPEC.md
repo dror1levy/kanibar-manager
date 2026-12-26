@@ -32,17 +32,24 @@ inner screen adds its `ui` field to `PLACE`; something new that opens over the s
 ## Reports
 
 The accountant gets a report every two months: Jan-Feb, Mar-Apr, May-Jun, Jul-Aug, Sep-Oct, Nov-Dec. A
-report is named by its first month (`2026-11` is Nov-Dec 2026). An invoice belongs to the report of the two
-calendar months it was added in (`invoices[].added`: uploaded, scanned or imported), unless the owner put it in
-another one in the invoice panel (row דיווח); then `invoices[].report` holds that report. One with no `added` goes
-by its date. The date is never changed. Nothing was reported before the first report, `FIRST_REPORT` (`2026-11`),
-so an invoice added earlier goes into it by itself (`reportOf` in `reports.js`).
+report is named by its first month (`2026-11` is Nov-Dec 2026). An invoice belongs to the report of its document's
+date (`autoReport`, `reportOf` in `reports.js`). One that was missed and added after that report closed goes into the report
+open when it was added. A report closes when the owner marks it with the **הדיווח הוגש** button (by the package button;
+on a phone in the tools sheet), which keeps the time in `reports["2026-11"].filed`, or by itself on the 16th of the
+month after it (`REPORT_GRACE`), whichever is first. So marking never moves an invoice already in the report; taking the
+mark back (the same button) returns what was added since then and before the 16th. With no date, an invoice goes into
+the report open when it was added; a date far ahead (a misreading) puts it no later than the report after that of its adding.
+The owner can put an invoice in another report in its panel (row דיווח); then `invoices[].report` holds that report
+and wins. The date is never changed. Nothing was reported before the first report, `FIRST_REPORT` (`2026-11`), so an
+invoice dated earlier and added before that report closed goes into it.
+Until 26 Dec 2026 invoices went by the time of adding (`invoices[].added`); those added before `BY_DATE_SINCE` still do,
+so none of them moved.
 
 An invoice whose date is outside its report's two months is marked: "מחוץ לתקופה" beside the date in the list, a
 warning under the report row in its panel, and a line in the message after a manual add, a scan or an import.
 
 The invoices tab (טופלו) and the summary show one report, picked at the top: by default the one being prepared,
-which is the report two weeks ago fell in (so in the first half of January it is still Nov-Dec), with steps to
+which is the first that is not closed (so in the first half of January it is still Nov-Dec, until marked as filed), with steps to
 the reports before and after, and "all reports". The CSV export has the report as a column.
 לבדיקה, לא נספרו and נמחקו have the same picker with a pick of their own, "all reports" at first, so nothing that waits is missed.
 The other tabs keep the year and month filters.
@@ -277,6 +284,7 @@ with its SHA-256 so the same file is never added twice.
 | `salesReports`, `dishRules`, `meatProducts` | The meat tab: the uploaded items reports (by `from_to_branch`, rows only), the owner's grams for dishes the rules do not know (by `dishKey`), and what each bought product counts as (by product id: `kind`, and `kgPer` for one sold by the unit) |
 | `bunProducts` | The bakery's products: what each counts as (`mini`/`large`/`ciabatta`/`none`) and `per`, buns in one unit |
 | `people` | The people tab: who was added, the owner's notes and what was ticked off (the summaries are files of their own) |
+| `reports` | By report (`2026-11`): `filed`, the time the owner marked it as filed |
 | `scanned`, `noteSenders`, `seenFiles`, `lastScan` | What the scans already went through |
 
 To change data outside the page: fetch the state file from Drive, change it, upload it back

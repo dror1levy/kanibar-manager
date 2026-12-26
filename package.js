@@ -6,9 +6,9 @@ import { fmtDate, h } from './dom.js';
 import { signed, view } from './invoices.js';
 import { labels, sourceName } from './labels.js';
 import { invoiceFile } from './read.js';
-import { outsideReport, picked, reportName, reportOf, shownReport } from './reports.js';
+import { canFile, filedAt, outsideReport, picked, reportName, reportOf, shownReport } from './reports.js';
 import { data, note, render, tokenFresh, ui } from './state.js';
-import { drive, driveList, folder, json } from './store.js';
+import { drive, driveList, folder, json, save } from './store.js';
 
 /** The CSV text (with a BOM, so Excel reads the Hebrew): the export's columns, then any extra [name, fn] columns. */
 function csvText(rows, extra = []) {
@@ -199,4 +199,25 @@ export function packageCard(all) {
         oninput: (e) => { ui.shareTo = e.target.value; } }),
       h('button', { disabled: busy || !ui.token || !s.docs.length, onclick: share }, 'שתף את התיקייה'),
       accountantEmail() ? null : h('p', { class: 'muted small' }, 'את הכתובת הקבועה שומרים בלשונית ⚙ הגדרות.')));
+}
+
+/** Marks the shown report as filed, or takes the mark back: { label, title, filed, act }, or null where there is nothing to mark. */
+export function filing(all) {
+  const r = shownReport();
+  if (r === 'all' || !canFile(r)) return null;
+  const at = filedAt(r), name = reportName(r);
+  // The report stays on the screen, though the one being prepared is now another.
+  const done = (text) => { ui.rep = r; save(); note(text, 'ok'); };
+  if (at) return { filed: true, label: `✓ הוגש ב-${fmtDate(new Date(at).toLocaleDateString('sv'))}`, title: 'ביטול הסימון שהדיווח הוגש', act: () => {
+    if (!confirm(`לבטל את הסימון שדיווח ${name} הוגש?\n\nחשבוניות של התקופה הזאת שנוספו אחרי הסימון יחזרו לדיווח הזה, אם נוספו לפני שנסגר מעצמו (ב-16 בחודש שאחריו).`)) return;
+    delete data.reports[r];
+    done(`הסימון של דיווח ${name} בוטל.`);
+  } };
+  return { filed: false, label: 'הדיווח הוגש', title: 'סימון שהדיווח הוגש: מה שתוסיף אחר כך ייכנס לדיווח הבא', act: () => {
+    const waiting = packageSummary(all, r).review.length;
+    if (!confirm(`לסמן שדיווח ${name} הוגש?\n\nחשבונית מהתקופה הזאת שתוסיף מעכשיו תיכנס לדיווח הבא. מה שכבר בדיווח נשאר בו. אפשר לבטל את הסימון.`
+      + (waiting ? `\n\nשים לב: ${waiting === 1 ? 'מסמך אחד בדיווח עוד מחכה' : waiting + ' מסמכים בדיווח עוד מחכים'} לבדיקה.` : ''))) return;
+    (data.reports ??= {})[r] = { filed: Date.now() };
+    done(`דיווח ${name} סומן כהוגש.`);
+  } };
 }
