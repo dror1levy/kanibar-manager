@@ -69,6 +69,9 @@ export function render() {
     const el = document.getElementById(keep.id);
     if (el) { el.focus(); if (keep.start != null) { try { el.setSelectionRange(keep.start, keep.end); } catch { /* not a text field */ } } }
   }
+  // The strip of tabs is drawn anew each time: it starts where the open tab can be seen.
+  const nav = root.querySelector('header nav'), tab = nav?.querySelector('.tab.on');
+  if (tab) nav.scrollLeft += tab.getBoundingClientRect().left + tab.offsetWidth / 2 - nav.getBoundingClientRect().left - nav.clientWidth / 2;
   syncHistory(pageY);
 }
 function header(all) {

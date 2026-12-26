@@ -3,6 +3,7 @@
 
 import { withToken } from './auth.js';
 import { APP, DRIVE, UPLOAD } from './const.js';
+import { orderOf } from './orders.js';
 import { data, render, tokenFresh, ui } from './state.js';
 import { drive, driveList, uploadFile } from './store.js';
 
@@ -20,13 +21,25 @@ export function waPhone(text) {
 /** What the phone needs to know, and no more: the owner's notes stay out. */
 export const phoneList = (people) => ({ v: 1, people: Object.entries(people ?? {}).map(([id, p]) => ({ id, name: p.name, kind: p.kind, phones: p.phones ?? [], groups: p.groups ?? [], done: Object.keys(p.done ?? {}) })) });
 
-/** A person's notes, sorted into what is open, what was settled, what was told and what is done. */
-export function notesOf(person, summary) {
-  const done = person?.done ?? {}, open = [], agreed = [], info = [], closed = [];
-  for (const i of summary?.items ?? []) (done[i.id] || i.closed ? closed : i.type === 'open' ? open : i.type === 'info' ? info : agreed).push(i);
-  const latest = (a, b) => (b.date ?? '').localeCompare(a.date ?? '');
-  return { open: open.sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || latest(a, b)), agreed: agreed.sort(latest), info: info.sort(latest), closed: closed.sort(latest) };
+/** Whose move a note is: 'me' (the owner's), 'them', or 'news', which asks for nothing. Where the owner moved it to comes first. */
+export function sideOf(person, i) {
+  const moved = person?.moved?.[i.id];
+  if (moved) return moved;
+  if (i.type !== 'open') return 'news';
+  // An order that somebody sent waits for the owner, whoever it names; one that the owner sent waits for them.
+  if (orderOf(i) && i.from?.length) return i.from.every((m) => m.who === 'אני') ? 'them' : 'me';
+  return !i.who || /(^|[\s,])אני($|[\s,])/.test(i.who) ? 'me' : 'them';
 }
+/** A person's notes by whose move they are, and those that are done. */
+export function notesOf(person, summary) {
+  const done = person?.done ?? {}, out = { me: [], them: [], news: [], closed: [] };
+  for (const i of summary?.items ?? []) out[done[i.id] || i.closed ? 'closed' : sideOf(person, i)].push(i);
+  for (const k of ['me', 'them']) out[k].sort(byDue);
+  for (const k of ['news', 'closed']) out[k].sort(latest);
+  return out;
+}
+const latest = (a, b) => (b.date ?? '').localeCompare(a.date ?? '');
+export const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || latest(a, b);
 
 /** The list in Drive, written when it changed since the last time from here. */
 let sending = Promise.resolve();

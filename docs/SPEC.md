@@ -16,7 +16,7 @@ work is in the modules it loads, and the table in `README.md` says which file ho
 | ספקים | One supplier: purchases, deliveries, delivery notes and how they match the monthly invoice, every order, and its products |
 | מוצרים | Every supplier's products together, merged by the owner's names: a comparison of chosen products (quantity and price over time), then the products table. A click on a product shows it alone, in the same place |
 | בשר ועוף | A POS items report (דוח פריטים, xlsx) uploaded here, turned into kilos sold by the owner's grams per dish (`meat.js`), against the kilos bought in the same dates. See Meat below |
-| אנשים | A card for each person the owner adds (employee, supplier, partner, other): what is open and what was settled in their WhatsApp chat, and the owner's own notes. See People below |
+| אנשים | What the WhatsApp chats with the people the owner adds (employee, supplier, partner, other) ask for: his to do, waiting for them, updates; orders as lists to tick; a page for each person with the owner's own notes. See People below |
 | לבדיקה | Settings (the business's names and ID numbers, supplier names, agreements) and the documents that need a decision |
 
 **The invoices tab on a phone** (640px and narrower, `onPhone`; styles under `body.ph`): a list instead of the table, grouped by
@@ -136,9 +136,16 @@ use the content and people may read it: everyone's chats go to the free Gemini).
 `People.kt` holds the phone's rules and `PeopleWorker` runs them.
 
 - **Who:** picked on the site, `data.people` by id: `name`, `kind`, `phones` (as WhatsApp keeps them), `groups` (jids picked from the phone's list, or a name typed; `groupNames` to show them), `supplier`
-  (its key), `notes`, `done` (note id -> time). The invoices' contacts are another list. The phone gets it as a file of its own
-  (`role=wa-people`), without the notes. On the phone a number is picked with the browser's contact picker, which the computer
+  (its key), `notes`, `done` (note id -> time), `ticks`, `moved`. The invoices' contacts are another list. The phone gets it as a file of its own
+  (`role=wa-people`), without the notes, ticks and moves. On the phone a number is picked with the browser's contact picker, which the computer
   does not have. The groups come from a list the phone leaves on every run (`role=wa-groups`), also when nobody was picked yet.
+- **The screen** (owner, 2026-12-26, picked from three mockups): three parts by whose move it is (`sideOf`): "עליי" (his, or nobody named), "מחכה להם", and "עדכונים"
+  (settled and told, the last 14 days; the rest on the person's page), which has no ticks. A press on a note opens its messages, and there it can be moved to
+  another part (`moved`: note id -> part). A round letter leads to the person's page.
+- **Orders** (`orders.js`): a note with products is a yellow card with a count, and opens a page (`ui.personOrder`): groups, amounts, notes, a tick for each
+  product (`ticks`: note id -> product -> 1). All ticked, the note is done; unticking opens it again. What is left can be copied, or sent: the owner picks groups and
+  a supplier of the tab, WhatsApp opens with the words, and he sends it himself. The products come from Gemini (`list` in the item: `group, name, amount, note`); for an item
+  without it they are worked out from the message's own lines (`readLines`), or from the note's words (`readSentence`). An order that somebody sent is the owner's to do, one that he sent waits for them.
 - **On the phone:** off until the switch in the WhatsApp screen is turned on. Every morning, after the night's backup (or "run now"),
   the new messages of those chats, the owner's too, go to Gemini with the notes so far; the first time, 90 days back. Numbers
   of 6 digits and more are taken out of the text before sending (`People.scrub`). What is saved of them is below.
@@ -155,10 +162,11 @@ use the content and people may read it: everyone's chats go to the free Gemini).
   then uploads to Google; while it uploads, the same button cancels, so it is not pressed (`press: busy`) and the last backup is read.
   The phone may close the app and not start the service again (seen on the owner's Xiaomi, 2026-12-26): then it is allowed but not running, `press` is
   `stopped`, and turning it off and on in the settings brings it back; the WhatsApp screen has a button to the phone's autostart list.
+  The app does the same by itself (`wake`) when it was given `WRITE_SECURE_SETTINGS` from a computer: `adb shell pm grant app.kanibar android.permission.WRITE_SECURE_SETTINGS`.
   It needs the phone unlocked, so it does not run by itself. The ids of WhatsApp's screens may change with its versions: then
   `press` is `failed` and the last backup is read. A computer cannot start a run.
 - **The summary:** a file for each person (`role=wa-people-summary`, `person`): `items` (`id, type` open/agreed/info, `text, who, due, date,
-  quote, unsure, voice, closed, from`), `last`, `voice` (voice messages not written down), and `through`: up to when each chat was read. No text
+  quote, unsure, voice, closed, from, list`), `last`, `voice` (voice messages not written down), and `through`: up to when each chat was read. No text
   on the person as a whole (owner, 2026-12-26: not needed). Every message goes into an item, the owner's
   own too (owner, 2026-12-26: most of them matter), except a bare greeting or thanks. An order or a list of missing products is always an open item. Gemini only adds
   notes and closes open ones, so a bad answer cannot wipe what was there. A quote not found in the messages is dropped and the note marked `unsure`.

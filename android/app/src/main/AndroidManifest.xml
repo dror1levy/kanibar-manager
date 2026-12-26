@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
+    <!-- To start the backup service again after the phone closed it (WaBackupService.wake). Android gives it only from a computer, by adb. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+
     <!-- The owner's other app, to take the WhatsApp backup key from (TakeKey). -->
     <queries>
         <package android:name="app.invoicecollector" />

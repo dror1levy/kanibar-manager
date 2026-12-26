@@ -1,51 +1,70 @@
-// The people tab: a card for everyone who works with the restaurant (employees, suppliers, the partner), with what is
-// open and settled in their WhatsApp chat, with the messages it was taken from, and the owner's own notes. The summaries are made on the phone; see peoplesync.js.
+// The people tab: what the WhatsApp chats with everyone who works with the restaurant (employees, suppliers, the partner) ask for,
+// by whose move it is, orders as lists to tick (orders.js), and a page for each person with the owner's own notes. The summaries are made on the phone; see peoplesync.js.
 
 import { fmtDate, h, uid } from './dom.js';
 import { inAndroidApp, WA_NOW, WA_SCREEN } from './importer.js';
-import { chatFile, dropSummary, freshSummaries, loadGroups, loadSummaries, notesOf, running, sendPeople, waiting, waPhone, watchRun } from './peoplesync.js';
+import { orderOf, orderText } from './orders.js';
+import { byDue, chatFile, dropSummary, freshSummaries, loadGroups, loadSummaries, notesOf, running, sendPeople, sideOf, waiting, waPhone, watchRun } from './peoplesync.js';
 import { data, note, render, ui } from './state.js';
 import { save } from './store.js';
 import { supplierOptions } from './widgets.js';
 
 const KINDS = { employee: 'עובד/ת', supplier: 'ספק', partner: 'שותף', other: 'אחר' };
-const GROUPS = { employee: 'עובדים', supplier: 'ספקים', partner: 'שותפים', other: 'אחרים' };
 const when = (ms) => new Date(ms).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 const today = () => new Date().toLocaleDateString('sv');
 const summaryOf = (id) => ui.people?.by[id]?.summary;
 const keep = () => { save(); sendPeople().catch((e) => note('רשימת האנשים לא נשמרה לטלפון: ' + e.message)); render(); };
-const go = (id) => { ui.person = id; ui.personForm = null; render(); scrollTo(0, 0); };
+const go = (id) => { ui.person = id; ui.personForm = null; ui.personOrder = null; render(); scrollTo(0, 0); };
+/** Changes a person as they are now: a merge from Drive may have replaced them since the page was drawn. */
+const change = (id, how) => { const now = data.people?.[id]; if (now) how(now); keep(); };
 
 export function peopleTab() {
   freshSummaries();
   if (ui.personForm) return form();
   const p = data.people?.[ui.person];
+  if (p && ui.personOrder) {
+    const i = summaryOf(ui.person)?.items?.find((x) => x.id === ui.personOrder);
+    if (i && orderOf(i)) return orderPage(ui.person, p, i);
+  }
   return p ? personPage(ui.person, p) : overview();
 }
 
+/** By whose move it is (owner, 2026-12-26): what waits for him, what he waits for, and what is only good to know. */
+const SIDES = { me: 'עליי', them: 'מחכה להם', news: 'עדכונים' };
+const NONE = { me: 'אין דברים שמחכים לך.', them: 'אין דברים שמחכים לאחרים.', news: 'אין עדכונים מהשבועיים האחרונים.' };
+const NEWS_DAYS = 14;
+
 function overview() {
   const all = Object.entries(data.people ?? {}).sort((a, b) => a[1].name.localeCompare(b[1].name, 'he'));
-  const kinds = Object.keys(KINDS).filter((k) => all.some(([, p]) => p.kind === k));
-  const shown = all.filter(([, p]) => !kinds.includes(ui.personKind) || p.kind === ui.personKind);
-  const open = shown.flatMap(([id, p]) => notesOf(p, summaryOf(id)).open.map((i) => ({ id, p, i }))).sort((a, b) => (a.i.due || '9').localeCompare(b.i.due || '9') || (b.i.date ?? '').localeCompare(a.i.date ?? ''));
+  const of = all.map(([id, p]) => ({ id, p, n: notesOf(p, summaryOf(id)) }));
+  const since = new Date(Date.now() - NEWS_DAYS * 864e5).toLocaleDateString('sv');
+  const items = (side) => of.flatMap(({ id, p, n }) => n[side].map((i) => ({ id, p, i }))).filter((x) => side !== 'news' || !x.i.date || x.i.date >= since)
+    .sort((a, b) => (side === 'news' ? (b.i.date ?? '').localeCompare(a.i.date ?? '') : byDue(a.i, b.i)));
+  const side = SIDES[ui.personSide] ? ui.personSide : 'me', shown = items(side), loaded = Object.keys(ui.people?.by ?? {}).length > 0;
   return h('div', { class: 'people' },
     h('div', { class: 'people-bar' },
-      kinds.length > 1 ? h('div', { class: 'sub-tabs' }, [[null, 'כולם'], ...kinds.map((k) => [k, GROUPS[k]])].map(([k, label]) =>
-        h('button', { class: (kinds.includes(ui.personKind) ? ui.personKind : null) === k ? 'on' : '', onclick: () => { ui.personKind = k; render(); } }, label))) : null,
-      h('button', { class: 'primary', onclick: () => { ui.personForm = { kind: 'employee', name: '', phones: [], groups: [], groupNames: {}, supplier: '' }; openForm(); } }, '＋ הוספת אדם'),
-      all.length ? (inAndroidApp() ? readNow() : refresh()) : null),
+      all.length ? (inAndroidApp() ? readNow() : refresh()) : null,
+      h('button', { class: all.length ? 'pp-add' : 'primary', onclick: () => { ui.personForm = { kind: 'employee', name: '', phones: [], groups: [], groupNames: {}, supplier: '' }; openForm(); } }, '＋ הוספת אדם')),
     all.length ? runLine() : null,
     ui.people?.error ? h('div', { class: 'msg error' }, h('span', { class: 'msg-text' }, 'הסיכומים לא נטענו: ' + ui.people.error)) : null,
-    !all.length ? h('div', { class: 'card center' }, h('p', {}, 'כאן תהיה כרטיסייה לכל מי שקשור למסעדה, עם סיכום של מה שחשוב בוואטסאפ.'), h('p', { class: 'muted' }, 'מוסיפים אדם עם מספר הטלפון שלו, ובכל בוקר הטלפון מסכם את ההודעות החדשות.')) : null,
-    open.length ? h('div', { class: 'card' }, h('h2', {}, `פתוח עכשיו (${open.length})`), h('ul', { class: 'pnotes' }, open.map((x) => noteRow(x.id, x.p, x.i, true)))) : null,
-    h('div', { class: 'people-grid' }, shown.map(([id, p]) => {
-      const s = summaryOf(id), n = notesOf(p, s).open.length;
-      return h('button', { class: 'card person', onclick: () => go(id) },
-        h('span', { class: 'person-top' }, h('b', {}, p.name), h('span', { class: 'chip' }, KINDS[p.kind] ?? KINDS.other), n ? h('span', { class: 'tab-badge', title: 'דברים פתוחים' }, n) : null),
-        h('span', { class: 'muted' }, !s ? (hasChat(p) ? 'הצ\'אט עוד לא נקרא' : 'בלי וואטסאפ: הערות בלבד') : n ? null : 'אין דברים פתוחים'),
-        s?.last ? h('span', { class: 'muted small' }, 'הודעה אחרונה שנקראה: ' + when(s.last)) : null);
-    })));
+    !all.length ? h('div', { class: 'card center' }, h('p', {}, 'כאן יהיה כל מה שצריך לטפל בו מהוואטסאפ עם האנשים של המסעדה.'), h('p', { class: 'muted' }, 'מוסיפים אדם עם מספר הטלפון שלו, ובכל בוקר הטלפון קורא את ההודעות החדשות.')) : [
+      h('div', { class: 'pp-sides' }, Object.entries(SIDES).map(([k, label]) => h('button', { class: k === side ? 'on' : '', 'aria-pressed': String(k === side), onclick: () => { ui.personSide = k; render(); } }, label, ' ', h('span', {}, items(k).length)))),
+      loaded || !ui.people?.loading ? null : h('p', { class: 'muted' }, 'טוען...'),
+      shown.length ? notes(shown, true) : loaded ? h('p', { class: 'muted pp-none' }, NONE[side]) : null,
+      h('h2', { class: 'pp-title' }, 'אנשים'),
+      h('div', { class: 'pp-list' }, of.map(({ id, p, n }) => h('button', { class: 'person', onclick: () => go(id) }, face(id, p), h('b', {}, p.name),
+        n.me.length ? h('span', { class: 'tab-badge', title: 'דברים שמחכים לך' }, n.me.length) : null)))]);
 }
+/** The first letter of the name on a colour of its own. */
+const COLOURS = ['#ffd9c7', '#cfe3ff', '#d3efcf', '#f3dcf5', '#fbe7a1', '#d5e9ea'];
+const face = (id, p, big = false) => h('span', { class: 'pp-face' + (big ? ' big' : ''), 'aria-hidden': 'true', style: `background:${COLOURS[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % COLOURS.length]}` }, [...p.name.trim()][0] ?? '');
+
+/** Orders first, each a card of its own, then the rest line by line. */
+function notes(list, named = false) {
+  const orders = list.filter((x) => orderOf(x.i)), rest = list.filter((x) => !orderOf(x.i));
+  return [orders.map((x) => orderCard(x.id, x.p, x.i)), rest.length ? h('ul', { class: 'pnotes' }, rest.map((x) => noteRow(x.id, x.p, x.i, named))) : null];
+}
+
 const hasChat = (p) => !!(p.phones?.length || p.groups?.length);
 const refresh = () => h('button', { class: 'link', disabled: !!ui.people?.loading || !ui.token, onclick: () => { loadSummaries().then(render); render(); } }, ui.people?.loading ? 'טוען סיכומים...' : '⟳ רענון סיכומים');
 /** In the Android app: one press reads the chats on the phone and brings the summaries. Elsewhere only the phone can read them. */
@@ -79,31 +98,107 @@ function runLine() {
   if (r.state !== 'done') return say('הקריאה האחרונה נעצרה באמצע. הטלפון ינסה שוב לבד' + (app ? ', או בלחיצה על הכפתור.' : '.'));
   return h('div', { class: 'run-line' },
     r.error ? say(r.error) : ui.waAsked && !r.updated ? say('אין הודעות חדשות לסכם.') : null,
-    r.backup ? say(`נכון לגיבוי וואטסאפ מ-${when(r.backup)}. `, app ? PRESS[r.press] : 'קריאה חדשה מפעילים מהאפליקציה בטלפון.',
+    r.backup ? say(`מעודכן עד ${when(r.backup)}. `, app ? PRESS[r.press] : 'קריאה חדשה מפעילים מהאפליקציה בטלפון.',
       app && ['off', 'stopped', 'failed'].includes(r.press) ? [' ', h('a', { class: 'link', href: WA_SCREEN }, 'למסך הוואטסאפ')] : null) : null);
 }
 
-/** One note: its words, who and when, the quote it was taken from, and a tick when it is done. */
+/** One note: a tick when it asks for something, its words and when it is due. A press on the words opens the messages it was taken from. */
 function noteRow(id, p, i, named = false) {
-  const done = !!p.done?.[i.id];
-  // Always on data as it is now: a merge from Drive may have replaced it since this was drawn.
-  const tick = () => { const now = data.people?.[id]; if (!now) return render(); now.done = { ...now.done }; if (done) delete now.done[i.id]; else now.done[i.id] = Date.now(); keep(); };
-  const late = i.due && !done && !i.closed && i.due < today();
-  return h('li', {},
-    i.type === 'open' && !i.closed ? h('button', { class: 'pn-tick' + (done ? ' on' : ''), title: done ? 'החזר לפתוחים' : 'סמן כטופל', 'aria-label': (done ? 'החזר לפתוחים: ' : 'סמן כטופל: ') + i.text, onclick: tick }, done ? '✓' : '') : h('span', { class: 'pn-dot' }, i.closed ? '✓' : '•'),
-    h('div', {},
-      h('div', {}, named ? h('button', { class: 'link', onclick: () => go(id) }, p.name) : null, i.text),
-      h('div', { class: 'muted small' }, [i.who ? 'מי: ' + i.who : null, i.due ? h('span', { class: late ? 'pn-late' : null }, 'עד ' + fmtDate(i.due)) : null, i.date ? 'נכתב ב-' + fmtDate(i.date) : null, i.voice ? h('span', { class: 'pn-voice', title: 'נלקח מתמלול אוטומטי של הודעה קולית' }, '🎤 מהקלטה קולית') : null, i.closed ? 'נסגר לפי הצ\'אט' : null, i.unsure ? h('span', { title: 'לא נמצא בצ\'אט ציטוט מדויק לזה' }, 'בלי ציטוט, כדאי לבדוק') : null].filter(Boolean).flatMap((x, n) => (n ? [' · ', x] : [x]))),
-      i.from?.length ? sources(i) : i.quote ? h('div', { class: 'pn-quote' }, `"${i.quote}"`) : null));
+  const done = !!p.done?.[i.id], closed = done || !!i.closed, side = sideOf(p, i), open = (ui.pnOpen ??= new Set());
+  const tick = () => change(id, (now) => { now.done = { ...now.done }; if (done) delete now.done[i.id]; else now.done[i.id] = Date.now(); });
+  const late = i.due && !closed && i.due < today();
+  const more = h('div', { class: 'pn-more', hidden: !open.has(i.id) }, open.has(i.id) ? details(id, p, i, side, closed) : null);
+  const main = h('button', { class: 'pn-main', 'aria-expanded': String(open.has(i.id)), onclick: () => {
+    const now = more.hidden;
+    if (now) open.add(i.id); else open.delete(i.id);
+    if (now && !more.firstChild) more.append(...details(id, p, i, side, closed));
+    more.hidden = !now; main.setAttribute('aria-expanded', String(now));
+  } }, h('span', { class: 'pn-text' }, i.text),
+    h('span', { class: 'pn-meta' }, [named ? p.name : null, side === 'them' && i.who && !p.name.includes(i.who) ? 'מי: ' + i.who : null,
+      i.due ? h('span', { class: late ? 'pn-late' : null }, (late ? 'באיחור, עד ' : 'עד ') + fmtDate(i.due)) : i.date ? fmtDate(i.date) : null,
+      i.type === 'agreed' && !closed ? 'סוכם' : null, i.closed ? 'נסגר לפי הצ\'אט' : null, i.voice ? h('span', { class: 'pn-voice', title: 'נלקח מתמלול אוטומטי של הודעה קולית' }, 'מהקלטה קולית') : null].filter(Boolean).map((x) => h('span', {}, x))));
+  return h('li', { class: done ? 'done' : null },
+    h('div', { class: 'pn-row' },
+      side !== 'news' && !i.closed ? h('button', { class: 'pn-tick' + (done ? ' on' : ''), title: done ? 'החזרה לפתוחים' : 'סימון כטופל', 'aria-label': (done ? 'החזרה לפתוחים: ' : 'סימון כטופל: ') + i.text, onclick: tick }, h('span', {}, done ? '✓' : '')) : h('span', { class: 'pn-dot' }, i.closed ? '✓' : ''),
+      main, named ? h('button', { class: 'pn-who', title: 'לדף של ' + p.name, 'aria-label': 'לדף של ' + p.name, onclick: () => go(id) }, face(id, p)) : null),
+    more);
+}
+/** Under an open note: the messages, and moving it when it was put on the wrong side. */
+const details = (id, p, i, side, closed) => [
+  i.from?.length ? h('div', { class: 'pn-from' }, i.from.map(message)) : i.quote ? h('div', { class: 'pn-quote' }, `"${i.quote}"`) : h('div', { class: 'muted small' }, 'ההודעה המקורית לא נשמרה.'),
+  i.unsure ? h('div', { class: 'muted small' }, 'לא נמצא בצ\'אט ציטוט מדויק לזה, כדאי לבדוק.') : null,
+  closed ? null : mover(id, i, side)].filter(Boolean);
+const mover = (id, i, side) => h('div', { class: 'pn-move' }, h('span', { class: 'muted small' }, 'העברה אל:'), Object.entries(SIDES).filter(([k]) => k !== side).map(([k, label]) =>
+  h('button', { onclick: () => { ui.pnOpen?.delete(i.id); change(id, (now) => { now.moved = { ...now.moved, [i.id]: k }; }); } }, label)));
+
+const ticked = (p, i) => { const o = orderOf(i), t = p.ticks?.[i.id] ?? {}; return p.done?.[i.id] || i.closed ? o.count : o.groups.reduce((n, g) => n + g.rows.filter((r) => t[r.key]).length, 0); };
+const sender = (p, i) => (i.from?.length ? `${i.from[0].who}, ${sentShort(i.from[0].at)}` : [p.name, i.date ? fmtDate(i.date) : null].filter(Boolean).join(', '));
+const sentShort = (ms) => (new Date(ms).toLocaleDateString('sv') === today() ? 'היום ב-' + new Date(ms).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : when(ms));
+const progress = (n, of) => h('span', { class: 'po-bar' }, h('span', { style: `width:${Math.round((100 * n) / of)}%` }));
+
+/** An order among the notes: what it is, and how much of it was ordered. */
+function orderCard(id, p, i) {
+  const o = orderOf(i), n = ticked(p, i);
+  return h('button', { class: 'po-card' + (n === o.count ? ' done' : ''), onclick: () => { ui.person = id; ui.personOrder = i.id; ui.orderSend = null; ui.orderLeft = false; render(); scrollTo(0, 0); } },
+    h('span', { class: 'po-top' }, h('b', {}, o.title), h('b', {}, `${n}/${o.count}`)),
+    h('span', {}, `${sender(p, i)}. ` + (n === o.count ? 'הכול סומן' : `נשארו ${o.count - n} מוצרים`)), progress(n, o.count));
 }
 
-/** The WhatsApp messages a note was taken from, as they were written, with their time; a voice message can be played and a picture or a video seen. */
-function sources(i) {
-  const open = (ui.pnOpen ??= new Set());
-  return h('details', { class: 'pn-from', open: open.has(i.id), ontoggle: (e) => { if (e.target.open) open.add(i.id); else open.delete(i.id); } },
-    h('summary', {}, i.from.length === 1 ? 'ההודעה המקורית' : `ההודעות המקוריות (${i.from.length})`),
-    i.from.map(message));
+/** An order on a page of its own: its groups, a tick for each product, and sending what is left to a supplier. */
+function orderPage(id, p, i) {
+  const o = orderOf(i), done = !!p.done?.[i.id], closed = done || !!i.closed, t = p.ticks?.[i.id] ?? {}, on = (r) => closed || !!t[r.key];
+  const n = ticked(p, i), left = o.count - n, src = (ui.pnOpen ??= new Set()), send = ui.orderSend;
+  const mark = (rows, yes) => { if (i.closed) return; ui.orderSaid = null; change(id, (now) => {
+    // From a list closed as a whole, every product counts as ticked.
+    const all = o.groups.flatMap((g) => g.rows), was = now.done?.[i.id] ? Object.fromEntries(all.map((r) => [r.key, 1])) : { ...now.ticks?.[i.id] };
+    for (const r of rows) if (yes) was[r.key] = 1; else delete was[r.key];
+    now.ticks = { ...now.ticks, [i.id]: was };
+    now.done = { ...now.done };
+    if (all.every((r) => was[r.key])) now.done[i.id] ??= Date.now(); else delete now.done[i.id];
+  }); };
+  const row = (r) => h('button', { class: 'po-row' + (on(r) ? ' on' : ''), role: 'checkbox', 'aria-checked': String(on(r)), disabled: !!i.closed, onclick: () => mark([r], !on(r)) },
+    h('span', { class: 'po-check' }, on(r) ? '✓' : ''), h('span', { class: 'po-name' }, h('span', {}, r.name), r.note ? h('small', {}, r.note) : null), r.amount ? h('b', {}, h('bdi', {}, r.amount)) : null);
+  const groups = o.groups.map((g) => ({ g, rows: g.rows.filter((r) => !ui.orderLeft || !on(r)) })).filter((x) => x.rows.length);
+  return h('div', { class: 'people po' },
+    h('div', { class: 'po-head' },
+      h('div', { class: 'po-line' }, h('button', { class: 'po-back', 'aria-label': 'חזרה', onclick: () => history.back() }, '→'),
+        h('div', {}, h('h2', {}, o.title), h('div', {}, sender(p, i))), h('b', { class: 'po-count' }, `${n}/${o.count}`)), progress(n, o.count)),
+    h('div', { class: 'po-tools' },
+      n && left ? h('button', { class: ui.orderLeft ? 'on' : '', 'aria-pressed': String(!!ui.orderLeft), onclick: () => { ui.orderLeft = !ui.orderLeft; render(); } }, 'רק מה שנשאר') : null,
+      h('button', { class: 'link', 'aria-expanded': String(src.has(i.id)), onclick: () => { if (src.has(i.id)) src.delete(i.id); else src.add(i.id); render(); } }, 'ההודעה המקורית'),
+      i.closed ? h('span', { class: 'muted small' }, 'נסגר לפי הצ\'אט') : left ? h('button', { class: 'link', onclick: () => change(id, (now) => { now.done = { ...now.done, [i.id]: Date.now() }; }) }, 'סגירת הרשימה') : null),
+    src.has(i.id) ? h('div', { class: 'card' }, details(id, p, i, sideOf(p, i), closed)) : null,
+    groups.map(({ g, rows }) => {
+      const all = g.rows.every(on);
+      return h('section', {},
+        h('div', { class: 'po-group' }, h('h3', {}, g.name || (o.groups.length > 1 ? 'שונות' : 'מוצרים'), ' ', h('span', {}, `${g.rows.filter(on).length} מתוך ${g.rows.length}`)),
+          i.closed ? null : h('button', { class: 'link', onclick: () => mark(g.rows, !all) }, all ? 'ביטול הסימון' : 'סימון הכול')),
+        h('div', { class: 'po-rows' }, rows.map(row)));
+    }),
+    left ? h('div', { class: 'po-foot' }, send ? sendPanel(o, on, mark) : null, ui.orderSaid ? h('div', { class: 'po-said', role: 'status' }, ui.orderSaid) : null,
+      send ? null : h('div', { class: 'po-acts' },
+        h('button', { class: 'primary', onclick: () => { ui.orderSaid = null; ui.orderSend = { off: [], sent: null }; render(); } }, `שליחה לספק (${left})`),
+        h('button', { onclick: async () => {
+          try { await navigator.clipboard.writeText(orderText(o, (r) => !on(r))); ui.orderSaid = `הועתקו ${left} המוצרים שנשארו.`; } catch { ui.orderSaid = 'ההעתקה לא הצליחה.'; }
+          render();
+        } }, 'העתקה'))) : h('p', { class: 'po-said center', role: 'status' }, 'הכול סומן. הרשימה נמצאת עכשיו ב"טופל" בדף של ', p.name, '.'));
 }
+/** To whom, and which groups. WhatsApp opens with the words ready and the owner sends; then what was sent can be ticked at once. */
+function sendPanel(o, on, mark) {
+  const s = ui.orderSend, name = (g) => g.name || 'שונות', open = o.groups.filter((g) => g.rows.some((r) => !on(r)));
+  const close = () => { ui.orderSend = null; render(); };
+  if (s.sent) return h('div', { class: 'po-send' }, h('b', {}, `לסמן את ${s.sent.length} המוצרים ששלחת?`),
+    h('div', { class: 'po-acts' }, h('button', { class: 'primary', onclick: () => { ui.orderSend = null; mark(s.sent, true); } }, 'סימון'), h('button', { onclick: close }, 'לא עכשיו')));
+  const rows = open.filter((g) => !s.off.includes(g.name)).flatMap((g) => g.rows.filter((r) => !on(r)));
+  const text = encodeURIComponent('היי, אשמח להזמין:\n\n' + orderText(o, (r, g) => !on(r) && !s.off.includes(g.name)));
+  const to = (label, phone) => h('a', { class: 'po-to' + (rows.length ? '' : ' off'), href: rows.length ? `https://wa.me/${phone}?text=${text}` : null, target: '_blank', rel: 'noopener', onclick: () => { if (rows.length) setTimeout(() => { s.sent = rows; render(); }, 400); } }, label);
+  const sups = Object.values(data.people ?? {}).filter((x) => x.kind === 'supplier' && x.phones?.length).sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  return h('div', { class: 'po-send' },
+    h('div', { class: 'po-line' }, h('b', {}, `שליחת ${rows.length} מוצרים בוואטסאפ`), h('button', { class: 'link', onclick: close }, 'ביטול')),
+    open.length > 1 ? h('div', { class: 'po-pick' }, open.map((g) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !s.off.includes(g.name), onchange: (e) => { s.off = e.target.checked ? s.off.filter((x) => x !== g.name) : [...s.off, g.name]; render(); } }), name(g)))) : null,
+    h('div', { class: 'po-whom' }, sups.map((x) => to(x.name, x.phones[0])), to(sups.length ? 'מישהו אחר' : 'בחירת איש קשר בוואטסאפ', '')));
+}
+
 /** A message as it was written. */
 const message = (m) => h('div', { class: 'pn-msg' + (m.who === 'אני' ? ' mine' : '') },
       h('div', { class: 'muted small' }, `${m.who} · ${sentAt(m.at)}` + (m.voice ? ' · 🎤 הקלטה' : m.image ? ' · תמונה' : m.video ? ' · וידאו' : '') + (m.group ? ' · בקבוצה' : '')),
@@ -130,27 +225,26 @@ function media(m) {
 const brought = new Map();
 
 function personPage(id, p) {
-  const s = summaryOf(id), n = notesOf(p, s);
-  const part = (title, items) => (items.length ? h('div', { class: 'card' }, h('h2', {}, title), h('ul', { class: 'pnotes' }, items.map((i) => noteRow(id, p, i)))) : null);
+  const s = summaryOf(id), n = notesOf(p, s), of = (list) => list.map((i) => ({ id, p, i }));
+  const part = (title, items) => (items.length ? [h('h2', { class: 'pp-title' }, title), notes(of(items))] : null);
   return h('div', { class: 'people' },
     h('div', { class: 'people-bar' },
       h('button', { class: 'link', onclick: () => go(null) }, '→ כל האנשים'), hasChat(p) && inAndroidApp() ? readNow() : refresh()),
     hasChat(p) ? runLine() : null,
-    h('div', { class: 'card' },
-      h('div', { class: 'person-top' }, h('h2', {}, p.name), h('span', { class: 'chip' }, KINDS[p.kind] ?? KINDS.other),
-        p.supplier ? h('button', { class: 'link', onclick: () => { ui.tab = 'suppliers'; ui.supplier = p.supplier; render(); scrollTo(0, 0); } }, 'לחשבוניות של הספק') : null,
-        h('button', { class: 'link', onclick: () => { ui.personForm = { id, kind: p.kind, name: p.name, phones: [...(p.phones ?? [])], groups: [...(p.groups ?? [])], groupNames: { ...p.groupNames }, supplier: supplierName(p.supplier) }; openForm(); } }, '✎ עריכה')),
-      s ? null : h('p', {}, hasChat(p) ? 'הצ\'אט עוד לא נקרא. הפריטים יופיעו אחרי שהטלפון יקרא את הגיבוי.' : 'לא הוגדרו מספר טלפון או קבוצה, ולכן אין פריטים מוואטסאפ.'),
-      s && !s.items?.length ? h('p', {}, 'לא נמצאו בצ\'אט דברים פתוחים או סיכומים.') : null,
-      s ? h('div', { class: 'muted small' }, `נקרא ב-${when(s.at)} · הודעה אחרונה שנקראה: ${when(s.last)}` + (s.voice ? ` · ${s.voice} הקלטות לא תומללו` : '')) : null),
-    part('פתוח', n.open), part('סוכם', n.agreed), part('עדכונים', n.info),
+    h('div', { class: 'pp-top' }, face(id, p, true), h('div', {}, h('h2', {}, p.name), h('div', { class: 'muted' }, KINDS[p.kind] ?? KINDS.other)),
+      h('div', { class: 'pp-links' }, p.supplier ? h('button', { class: 'link', onclick: () => { ui.tab = 'suppliers'; ui.supplier = p.supplier; render(); scrollTo(0, 0); } }, 'לחשבוניות של הספק') : null,
+        h('button', { class: 'link', onclick: () => { ui.personForm = { id, kind: p.kind, name: p.name, phones: [...(p.phones ?? [])], groups: [...(p.groups ?? [])], groupNames: { ...p.groupNames }, supplier: supplierName(p.supplier) }; openForm(); } }, '✎ עריכה'))),
+    s ? null : h('p', {}, hasChat(p) ? 'הצ\'אט עוד לא נקרא. הפריטים יופיעו אחרי שהטלפון יקרא את הגיבוי.' : 'לא הוגדרו מספר טלפון או קבוצה, ולכן אין פריטים מוואטסאפ.'),
+    s && !s.items?.length ? h('p', {}, 'לא נמצאו בצ\'אט דברים פתוחים או סיכומים.') : null,
+    part(SIDES.me, n.me), part(n.them.some((i) => i.who && !p.name.includes(i.who)) ? 'מחכה לאחרים' : 'מחכה ל' + p.name, n.them), part(SIDES.news, n.news),
+    n.closed.length ? h('details', { class: 'card fold', open: !!ui.open?.personDone, ontoggle: (e) => { (ui.open ??= {}).personDone = e.target.open; } }, h('summary', {}, h('h2', {}, `טופל (${n.closed.length})`)), notes(of(n.closed))) : null,
     s?.passed?.length ? h('details', { class: 'card fold', open: !!ui.open?.personPassed, ontoggle: (e) => { (ui.open ??= {}).personPassed = e.target.open; } },
       h('summary', {}, h('h2', {}, `הודעות שלא נכנסו לפריטים (${s.passed.length})`)),
       h('p', { class: 'muted small' }, 'מה שנכתב בצ\'אט בשבוע האחרון ולא נכנס לפריט, כדי שאפשר יהיה לראות אם משהו הוחמץ.'), [...s.passed].reverse().map(message)) : null,
     h('div', { class: 'card' }, h('h2', {}, 'הערות שלי'),
       h('textarea', { id: 'person-notes', rows: 4, placeholder: 'רק לך. הסיכום האוטומטי לא נוגע בזה.', value: p.notes ?? '',
         oninput: (e) => { const now = data.people?.[id]; if (now) now.notes = e.target.value; }, onchange: () => save() })),
-    n.closed.length ? h('details', { class: 'card fold', open: !!ui.open?.personDone, ontoggle: (e) => { (ui.open ??= {}).personDone = e.target.open; } }, h('summary', {}, h('h2', {}, `טופל (${n.closed.length})`)), h('ul', { class: 'pnotes' }, n.closed.map((i) => noteRow(id, p, i)))) : null);
+    s ? h('p', { class: 'muted small' }, `הודעה אחרונה שנקראה: ${when(s.last)}` + (s.voice ? `. ${s.voice} הקלטות לא תומללו` : '')) : null);
 }
 const supplierName = (key) => { if (!key) return ''; for (const x of supplierOptions().sups.values()) if (x.key === key) return x.shown; return ''; };
 
@@ -224,7 +318,7 @@ function form() {
         : [h('span', { class: 'muted small' }, wa?.error ? 'רשימת הקבוצות לא נטענה: ' + wa.error : 'רשימת הקבוצות עוד לא הגיעה מהטלפון. במסך הוואטסאפ באפליקציה מפעילים את "סיכומי צ\'אטים" ולוחצים "הרץ עכשיו". בינתיים אפשר להקליד את שם הקבוצה בדיוק כמו בוואטסאפ.'),
           field('typedGroup', null, null, { 'aria-label': 'שם קבוצה' })]),
     f.kind === 'supplier' ? [field('supplier', 'הספק בחשבוניות', null, { list: 'supplier-names' }), list] : null,
-    h('p', { class: 'muted small' }, 'ההודעות, כתובות וקוליות, נשלחות ל-Google Gemini בשירות החינמי: Google עשויה להשתמש בתוכן, ובודקים אנושיים עשויים לקרוא אותו. ב-Drive נשמרים רק הסיכום וציטוטים קצרים. מספרים ארוכים נמחקים מהטקסט לפני השליחה, אבל הקלטות נשלחות כמו שהן.'),
+    h('p', { class: 'muted small' }, 'ההודעות, כתובות וקוליות, נשלחות ל-Google Gemini בשירות החינמי: Google עשויה להשתמש בתוכן, ובודקים אנושיים עשויים לקרוא אותו. ב-Drive נשמרים הפריטים עם ההודעות שמהן נלקחו. מספרים ארוכים נמחקים מהטקסט לפני השליחה, אבל הקלטות נשלחות כמו שהן.'),
     h('div', { class: 'people-bar' }, h('button', { class: 'primary', onclick: store }, 'שמירה'), h('button', { onclick: () => { ui.personForm = null; render(); } }, 'ביטול'),
       f.id ? h('button', { class: 'danger', onclick: remove }, 'מחיקה') : null));
 }
