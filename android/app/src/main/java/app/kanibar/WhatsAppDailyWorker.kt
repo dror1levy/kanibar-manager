@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
  * contacts and groups, from the last [DAYS] days, to the site's inbox in Drive. Pictures are not sent,
  * unless the owner turned that on for a group (most are
  * not invoices, and each file is read by Gemini): a notification says how many new ones wait in the
- * WhatsApp screen. The site reads what was sent the next time it is open.
+ * WhatsApp screen. [ReadWorker] then reads what was sent, or the site does the next time it is open.
  */
 class WhatsAppDailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -50,6 +50,7 @@ class WhatsAppDailyWorker(context: Context, params: WorkerParameters) : Coroutin
             val r = if (take.isEmpty()) WhatsAppSender.Result(0, 0, 0, null) else WhatsAppSender.send(ctx, wa, take)
             if (r.failed > 0 && runAttemptCount < 2) return@withContext Result.retry()
             summary.files.maxOfOrNull { it.at }?.let { if (it > wa.autoSeen) wa.autoSeen = it }
+            ReadWorker.start(ctx) // what was left from before too
             wa.saveAutoStatus(imported = r.sent, pictures = pictures, error = if (r.failed > 0) ctx.getString(R.string.wa_sent_failed, r.failed, r.error) else null)
             val parts = buildList {
                 if (r.sent > 0) add(ctx.getString(R.string.wa_auto_imported, r.sent))

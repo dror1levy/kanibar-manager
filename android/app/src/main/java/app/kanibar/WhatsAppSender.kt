@@ -27,20 +27,10 @@ object WhatsAppSender {
         lock.withLock { withContext(Dispatchers.IO) { sendNow(context, wa, files, progress) } }
 
     private suspend fun sendNow(context: Context, wa: WhatsAppBackup, files: List<WhatsAppBackup.WaFile>, progress: (Int, Int) -> Unit): Result {
-        var token = DriveAuth.silentToken(context) ?: throw NeedsSignIn()
-        var drive = Drive(token)
-        /** A token refused by Google is replaced once. */
-        suspend fun <T> call(what: (Drive) -> T): T = try {
-            what(drive)
-        } catch (e: DriveException) {
-            if (e.code != 401) throw e
-            DriveAuth.forget(context, token)
-            token = DriveAuth.silentToken(context) ?: throw NeedsSignIn()
-            drive = Drive(token)
-            what(drive)
-        }
-        val folder = call { it.folder() }
-        val there = call { it.sentHashes() }.toMutableSet()
+        val drive = DriveSession(context)
+        val reads = ReaderSettings(context).hasKey
+        val folder = drive.call { it.folder() }
+        val there = drive.call { it.sentHashes() }.toMutableSet()
         val names = wa.contacts.associate { it.phone to it.name }
         var sent = 0; var known = 0; var failed = 0; var error: String? = null
         for ((i, f) in files.withIndex()) {
@@ -50,7 +40,7 @@ object WhatsAppSender {
                 val sha = sha256(file)
                 if (sha in there) known++ else {
                     val about = JSONObject().put("at", f.at).put("sender", senderName(context, names, f.phone) ?: JSONObject.NULL).put("group", f.group ?: JSONObject.NULL)
-                    call { it.send(file, withExtension(f.name, f.mime), f.mime, folder, sha, about) }
+                    drive.call { it.send(file, withExtension(f.name, f.mime), f.mime, folder, sha, about, phoneReads = reads) }
                     there += sha
                     sent++
                 }
@@ -63,6 +53,7 @@ object WhatsAppSender {
                 error = e.message ?: e.javaClass.simpleName
             }
         }
+        if (sent + known > 0) ReadWorker.start(context)
         return Result(sent, known, failed, error)
     }
 

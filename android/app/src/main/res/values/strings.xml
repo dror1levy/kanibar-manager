@@ -47,6 +47,7 @@
     <string name="wa_import">העלה %1$d קבצים לקניבר</string>
     <string name="wa_uploading">מעלה %1$d מתוך %2$d…</string>
     <string name="wa_sent">✓ %1$d קבצים הועלו. קניבר יקרא אותם כשהוא פתוח.</string>
+    <string name="wa_sent_reading">✓ %1$d קבצים הועלו, ונקראים עכשיו ברקע. אפשר לסגור את האפליקציה.</string>
     <string name="wa_sent_failed">%1$d קבצים לא הועלו, והם מחכים כאן: %2$s</string>
     <string name="wa_open_site">פתח את קניבר</string>
     <string name="wa_handled_hidden">%1$d קבצים שכבר טופלו מוסתרים</string>
@@ -83,5 +84,21 @@
     <string name="wa_auto_failed">הקריאה של הבוקר נכשלה: %1$s</string>
     <string name="wa_auto_nothing">לא היה משהו חדש</string>
     <string name="wa_auto_channel">ווטסאפ כל בוקר</string>
+    <string name="reader_title">קריאה ברקע</string>
+    <string name="reader_hint">עם מפתח Gemini, הטלפון קורא את החשבוניות גם כשהאפליקציה סגורה. צריך מפתח של פרויקט חינמי (Free) מ-aistudio.google.com. הוא נשמר רק בטלפון, נעול, ונשלח רק ל-Google.</string>
+    <string name="reader_on">פועלת. חשבוניות שהועלו נקראות גם כשהאפליקציה סגורה, ומתווספות לרשימה כשפותחים את קניבר.</string>
+    <string name="reader_label">מפתח Gemini</string>
+    <string name="reader_save">שמור והפעל</string>
+    <string name="reader_forget">מחק את מפתח Gemini</string>
+    <string name="reader_last">קריאה אחרונה ברקע (%1$s): %2$s</string>
+    <string name="reader_done">%1$d קבצים נקראו ומחכים בקניבר</string>
+    <string name="reader_running">קורא חשבוניות מווטסאפ</string>
+    <string name="reader_left">נשארו %1$d קבצים</string>
+    <string name="reader_channel_running">קריאה ברקע</string>
+    <string name="reader_channel_done">חשבוניות שנקראו ברקע</string>
+    <string name="reader_bad_key">מפתח Gemini לא תקין. צריך להזין מפתח אחר במסך הווטסאפ.</string>
+    <string name="reader_paid_key">מפתח Gemini שייך לפרויקט בתשלום, ולכן נמחק ולא ייעשה בו שימוש. צריך מפתח של פרויקט חינמי (Free).</string>
+    <string name="reader_denied">Google לא מאשרת את הקריאה עם המפתח הזה</string>
+    <string name="reader_slow">Google לא ענתה או ביקשה להאט. שאר הקבצים ייקראו בריצה הבאה, או כשקניבר פתוח.</string>
     <string name="wa_forget">מחק את המפתח ואת מה שנקרא</string>
 </resources>

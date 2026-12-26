@@ -86,3 +86,23 @@ export const isCandidate = (name, size, strict = true) => size <= 15 * 1024 * 10
   : PICKED.test(name));
 export const isZip = (f) => /\.zip$/i.test(f.name) || /zip/.test(f.type);
 export const isText = (f) => /\.txt$/i.test(f.name) || f.type === 'text/plain';
+
+const DAY = 24 * 3600 * 1000;
+/** The phone is taken to be reading while it did something to a file of the inbox in the last minutes. */
+const PHONE_ACTIVE = 15 * 60 * 1000;
+/** Which files of Drive's inbox this device takes now. The Android app reads them by itself in the background
+ *  (Inbox.kt): `mine` are those it finished (with a `reading`), and those nobody is reading; `phone` are left to it as long as it
+ *  is active. A claim of another device counts for a day, the phone's only while it is active. */
+export function shareOut(files, session, now) {
+  const isPhone = (p) => String(p.claim ?? '').startsWith('phone-');
+  const seen = Math.max(0, ...files.map((f) => f.appProperties).map((p) => Math.max(+p.phoneAt || 0, isPhone(p) ? +p.claimAt || 0 : 0)));
+  const active = now - seen < PHONE_ACTIVE;
+  const mine = [], phone = [];
+  for (const f of files) {
+    const p = f.appProperties;
+    if (p.claim && !isPhone(p) && p.claim !== session && now - +p.claimAt <= DAY) continue;
+    if (!p.reading && active && p.claim !== session && +(p.tries ?? 0) < 3 && (p.phoneAt || isPhone(p))) phone.push(f);
+    else mine.push(f);
+  }
+  return { mine, phone };
+}

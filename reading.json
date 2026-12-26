@@ -1,0 +1,379 @@
+{
+ "v": 1,
+ "models": [
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash"
+ ],
+ "more": [
+  "",
+  "",
+  "Line items: copy every line as printed. quantity is the number in the quantity column (כמות, משקל, ק\"ג), in the unit the line is sold by; unit as printed (ק\"ג, יח', ליטר, קרטון, ארגז...), or \"ק\\\"ג\" when the column is a weight (משקל) and no unit is printed. unit_price is the price per that unit and line_total the line's amount, both as printed. kind \"deposit\" for a bottle or crate deposit (פיקדון). lines is [] when the document lists no items (a bill, a fee invoice).",
+  "",
+  "Also answer platform_orders_total and platform_cash_total. When the document comes from a food delivery or ordering platform (Wolt, HAAT, Mishloha, 10bis, Cibus...) and states the total of the restaurant's orders or sales for the period (מכירות, סה\"כ הזמנות, הכנסה), give that total and the part of it paid in cash (מזומן), as printed, including VAT; platform_cash_total 0 when it says nothing was paid in cash, null when it does not say. Both null for any other document. A platform's monthly report (דוח חודשי) is is_invoice false, doc_type \"other\", with its month as the billing period; its supplier is the platform, never the restaurant.",
+  "",
+  "Also answer payout_amount and payout_date. When the document states the net amount the platform pays or will pay into the restaurant's bank account (Wolt \"סה״כ תשלום לשותף\" in a netting/payout report; 10bis/Just Eat Takeaway \"הודעת תשלום\" with its amount; HAAT \"סכום שיועבר לחשבון הבנק\"; any \"amount to be transferred\"), give that figure exactly as printed, negative when printed negative, and payout_date as the transfer / payment date YYYY-MM-DD when printed, else null. Never add or subtract figures yourself: null when no such figure is printed, and null on any other document, including a plain invoice. For such a payment notice the supplier is the platform (Wolt, HAAT, 10bis), not the restaurant.",
+  "",
+  "Also answer platform_lines. For a document of a delivery platform (Wolt, HAAT, Mishloha, 10bis, Cibus...): a sales invoice / sales report of the restaurant, or the platform's fee invoice (חשבונית עמלה) to the restaurant, summarise its content as SHORT lines, as few as are needed (usually 3-10), never one line per order. Each line: label = a short readable Hebrew name of 1-4 words (e.g. \"עמלת פלטפורמה 25%\", \"דמי משלוח\", \"קמפיין שיווקי\", \"הקמה\", \"עמלת אשראי\", \"זיכוי הזמנות\", \"הזמנות במזומן\", \"מכירות באשראי\"); NEVER campaign names or codes, promotion ids, order numbers, dates or other identifiers in the label. Lines of the same kind (several campaigns, many deliveries) are ONE line with their sum. category is one of: orders (sales / orders total), cash (orders paid in cash), commission (the % commission on orders), delivery (delivery / courier fees), marketing (campaigns, promotions, ads, discounts funded by the restaurant), subscription (monthly or fixed fees), setup (one-time setup / onboarding), card (card clearing fees), refund (credits, refunds, cancelled or corrected orders), other. amount = the line's amount as printed, before VAT when the document prints it so, negative when printed as a credit or deduction. Do not add VAT or totals as lines. platform_lines is [] for any document that is not from a delivery platform.",
+  "",
+  "refers_to_invoice: on a credit note (חשבונית זיכוי), the number of the invoice it credits or refers to, when printed (e.g. \"זיכוי לחשבונית 51759\", \"אסמכתא\", \"מתייחס לחשבונית\"); null when not printed, and null on any other document."
+ ],
+ "schema": {
+  "type": "object",
+  "properties": {
+   "is_invoice": {
+    "type": "boolean"
+   },
+   "doc_type": {
+    "type": "string",
+    "enum": [
+     "tax_invoice",
+     "tax_invoice_receipt",
+     "receipt",
+     "credit_note",
+     "other"
+    ]
+   },
+   "supplier_name": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "supplier_tax_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "buyer_name": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "buyer_tax_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "invoice_number": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "invoice_date": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "currency": {
+    "type": "string"
+   },
+   "amount_before_vat": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "vat_amount": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "total": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "notes": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "billing_period_start": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "billing_period_end": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "description": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "platform_orders_total": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "platform_cash_total": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "payout_amount": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "payout_date": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "line_prices_include_vat": {
+    "anyOf": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "refers_to_invoice": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "platform_lines": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "label": {
+       "type": "string"
+      },
+      "category": {
+       "type": "string",
+       "enum": [
+        "orders",
+        "cash",
+        "commission",
+        "delivery",
+        "marketing",
+        "subscription",
+        "setup",
+        "card",
+        "refund",
+        "other"
+       ]
+      },
+      "amount": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "label",
+      "category",
+      "amount"
+     ]
+    }
+   },
+   "lines": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "description": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "sku": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "quantity": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "unit": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "unit_price": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "line_total": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "product",
+        "shipping",
+        "fee",
+        "discount",
+        "deposit",
+        "other"
+       ]
+      }
+     },
+     "required": [
+      "description",
+      "sku",
+      "quantity",
+      "unit",
+      "unit_price",
+      "line_total",
+      "kind"
+     ]
+    }
+   }
+  },
+  "required": [
+   "is_invoice",
+   "doc_type",
+   "supplier_name",
+   "supplier_tax_id",
+   "buyer_name",
+   "buyer_tax_id",
+   "invoice_number",
+   "invoice_date",
+   "currency",
+   "amount_before_vat",
+   "vat_amount",
+   "total",
+   "notes",
+   "billing_period_start",
+   "billing_period_end",
+   "description",
+   "platform_orders_total",
+   "platform_cash_total",
+   "payout_amount",
+   "payout_date",
+   "line_prices_include_vat",
+   "refers_to_invoice",
+   "platform_lines",
+   "lines"
+  ]
+ }
+}

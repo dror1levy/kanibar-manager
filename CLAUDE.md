@@ -11,7 +11,8 @@ What each part does and how the data is kept: `docs/SPEC.md`. File map: `README.
 - Free Gemini (AI Studio) only — never Vertex, never paid billing. `reader.js` refuses
   paid-project keys on purpose; keep that check.
 - `gcloud` only with `--account=info.kanibar@gmail.com --project=kanibar-invoices`.
-- Never store bank details. The Gemini key stays in localStorage; never print a key.
+- Never store bank details. The Gemini key is kept only in the browser's localStorage and, sealed by the phone's keystore,
+  in the Android app (owner's yes, 2026-12-26), typed there by the owner; never in Drive or in code; never print a key.
 - End commit messages with `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`.
 
 ## Deploy

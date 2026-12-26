@@ -93,7 +93,17 @@ a site cannot do: reading WhatsApp's backup, every morning too. The reader was b
   in the description. `takeInbox` (after each sign-in, and from the WhatsApp button outside the app) claims each
   one (`claim`, `claimAt`; void after a day) so two devices do not read it twice, and adds it to the same import
   queue as shared files. Then the file becomes the invoice's own (`role=file`), or goes to Drive's bin if it was
-  not an invoice or was here already (`settleInbox`). Reading happens only while the site is open.
+  not an invoice or was here already (`settleInbox`).
+- **Reading in the background** (`ReadWorker`, `Gemini.kt`; owner, 2026-12-26): with a Gemini key typed in the WhatsApp screen, the
+  app reads the inbox's files itself, with the site closed, and saves each reading as a JSON file in Drive
+  (`role=wa-reading`, `{v, at, data}`), its id in the file's `reading` property. The site only checks for duplicates and adds
+  it, with no Gemini call; the merge stays in one place. The run starts after each upload, after the morning run and when
+  the WhatsApp screen opens. Started on the screen it is a foreground service with a notification; started in the
+  background Android does not allow one, so it reads for 4 minutes and the next run goes on.
+- **Who reads a file**: `Inbox.open` on the phone, `shareOut` in `whatsapp.js` on the site. While the phone was active in the
+  last 15 minutes (`phoneAt`, or its claim, `phone-…`) the site leaves it the unread files and looks again every
+  minute; after that the site reads them itself. It also reads by itself a file the phone gave up on (`tries` 3), and
+  one read with another version of `reading.json`. A 429 or no answer gives the file back, and the run tries again after 10 minutes or more.
 - **Google sign-in**: the OAuth consent screen is "In production", unverified, since 2026-12-26 (in "Testing" grants expire
   after 7 days). Google needs `privacy.html` for that: keep the page live, and true when the data use changes.
 - **Between the two**: the app opens the site with `?app=1` (`&wa=1` after sending); the site's WhatsApp button
@@ -102,7 +112,9 @@ a site cannot do: reading WhatsApp's backup, every morning too. The reader was b
 ## Reading
 
 `reader.js` sends the file to Gemini through Google AI Studio with the owner's key (kept in
-`localStorage` as `kanibar-gemini-key`). It returns supplier, tax ID, document type, number,
+`localStorage` as `kanibar-gemini-key`). The prompt is `cloud/prompt.json` followed by `reading.json` (`more`), which also holds the
+answer's shape and the models. The Android app reads with the same two files, fetched from the site (copies are built into the
+app for when that fails): raise `v` in `reading.json` with every change to either. It returns supplier, tax ID, document type, number,
 dates and billing period, totals, VAT, the customer, and the product lines
 (`description, quantity, unit, unit_price, line_total, kind`). Reading is slow on purpose: one
 file at a time, a few seconds apart, waiting a minute when the free quota says 429.

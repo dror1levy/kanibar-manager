@@ -9,8 +9,8 @@ import { CONFIG } from './config.js?v=4';
 import { staffCard, staffProducts, syncProducts } from './staffadmin.js?v=2';
 import { client as gmailClient, candidates, isEncrypted, mimeType } from './gmail.js?v=3';
 import { PLAT_V, cleanLines, needsPlatRead, platTables, CATS } from './platlines.js?v=1';
-import { readInvoice } from './reader.js?v=14';
-import { unzip, chatName, chatIndex, nameDate, isCandidate, isZip, isText } from './whatsapp.js?v=2';
+import { readInvoice, readingVersion } from './reader.js?v=15';
+import { unzip, chatName, chatIndex, nameDate, isCandidate, isZip, isText, shareOut } from './whatsapp.js?v=3';
 import { MEAT_V, KINDS, BUNS, dishKey, readReport, meatSold, bunsSold, bunGuess, bunsPerPack, xlsxRows } from './meat.js?v=2';
 
 const SCOPES = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/cloud-platform';
@@ -3956,13 +3956,34 @@ if (OPENED.has('app')) {
 }
 const inAndroidApp = () => sessionStorage.getItem('kanibar-app') === '1';
 const WA_SCREEN = 'intent://whatsapp#Intent;scheme=kanibar;package=app.kanibar;end';
-const CLAIM = 24 * 3600 * 1000;
 
 /** A file of the inbox once it was dealt with: an invoice's own file if one uses it, otherwise to Drive's bin (the
- *  original stays in WhatsApp on the phone). */
-async function settleInbox(id) {
+ *  original stays in WhatsApp on the phone). `reading`: the phone's reading of it, done with too. */
+async function settleInbox(id, reading) {
   const used = data.invoices.some((i) => i.driveId === id);
-  await drive(`${DRIVE}/${id}?fields=id`, json('PATCH', used ? { appProperties: { role: 'file', claim: null, claimAt: null } } : { trashed: true }));
+  await drive(`${DRIVE}/${id}?fields=id`, json('PATCH', used ? { appProperties: { role: 'file', claim: null, claimAt: null, reading: null, phoneAt: null, tries: null } } : { trashed: true }));
+  if (reading) await drive(`${DRIVE}/${reading}?fields=id`, json('PATCH', { trashed: true })).catch((e) => console.warn('wa-reading', e));
+}
+/** What the Android app read by itself (Reader.kt), or null when there is none that can be used: this site then reads
+ *  the file. One made with another version of the prompt (reading.json) is not used. */
+async function phoneReading(id) {
+  if (!id) return null;
+  try {
+    const r = await drive(`${DRIVE}/${id}?alt=media`);
+    return r?.v === await readingVersion() && r.data && typeof r.data === 'object' ? r.data : null;
+  } catch (e) {
+    if (/\b404\b/.test(e.message)) return null; // gone: read here
+    throw e; // Drive did not answer: the next look
+  }
+}
+/** The phone is reading some files in the background: looked at again every minute, while this page is shown. */
+let inboxTimer = null;
+function lookAgain() {
+  clearTimeout(inboxTimer);
+  inboxTimer = setTimeout(() => {
+    if (document.hidden || ui.busy || !tokenFresh()) return lookAgain();
+    takeInbox().catch((e) => { console.warn('wa-inbox', e); lookAgain(); });
+  }, 60000);
 }
 /** Moves what waits in Drive to this device's import queue and reads it. Each file is claimed first, so the phone and
  *  the computer, both open, do not read it twice; a claim older than a day (a device that never finished) is void.
@@ -3975,22 +3996,30 @@ async function takeInbox(asked = false) {
   const old = await cache.match('wa-queue');
   const queue = old ? JSON.parse(await old.text()) : [];
   const known = new Set([...data.invoices.map((i) => i.sha256), ...Object.keys(data.seenFiles ?? {})].filter(Boolean));
-  const mine = files.filter((f) => { const p = f.appProperties; return !p.claim || p.claim === SESSION || Date.now() - +p.claimAt > CLAIM; });
+  const { mine, phone } = shareOut(files, SESSION, Date.now());
+  if (phone.length) lookAgain();
   let already = 0, taken = 0, failed = 0;
   if (mine.length) { ui.busy = { text: 'מוריד את הקבצים מווטסאפ...', done: 0, total: mine.length }; render(); }
   for (const f of mine) {
     const sha = f.appProperties.sha256;
     try {
-      if (known.has(sha)) { already++; await settleInbox(f.id); }
+      if (known.has(sha)) { already++; await settleInbox(f.id, f.appProperties.reading); }
       else if (!queue.some((q) => q.sha === sha)) {
+        // The list may be minutes old by now, and the phone may have taken the file since.
+        const now = await drive(`${DRIVE}/${f.id}?fields=id,trashed,appProperties`);
+        if (now.trashed || now.appProperties?.role !== 'wa-inbox') continue;
+        if (!shareOut([now], SESSION, Date.now()).mine.length) { lookAgain(); continue; }
+        const reading = now.appProperties.reading ?? null, read = await phoneReading(reading);
         await drive(`${DRIVE}/${f.id}?fields=id`, json('PATCH', { appProperties: { claim: SESSION, claimAt: String(Date.now()) } }));
-        const r = await fetch(`${DRIVE}/${f.id}?alt=media`, { headers: { Authorization: 'Bearer ' + ui.token } });
-        if (!r.ok) throw new Error(`Drive ${r.status}`);
-        await cache.put('wa/' + sha, new Response(await r.blob(), { headers: { 'Content-Type': f.mimeType } }));
+        if (!read) {
+          const r = await fetch(`${DRIVE}/${f.id}?alt=media`, { headers: { Authorization: 'Bearer ' + ui.token } });
+          if (!r.ok) throw new Error(`Drive ${r.status}`);
+          await cache.put('wa/' + sha, new Response(await r.blob(), { headers: { 'Content-Type': f.mimeType } }));
+        }
         let about = {};
         try { about = JSON.parse(f.description ?? '{}'); } catch { /* only who and when */ }
         const at = about.at ? new Date(about.at) : null, two = (n) => String(n).padStart(2, '0');
-        queue.push({ sha, inbox: f.id, name: f.name, chat: about.group ?? null, sender: about.sender ?? null, caption: null,
+        queue.push({ sha, inbox: f.id, reading, read, name: f.name, chat: about.group ?? null, sender: about.sender ?? null, caption: null,
           date: at ? `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}` : null, time: at ? `${two(at.getHours())}:${two(at.getMinutes())}` : null });
         await cache.put('wa-queue', new Response(JSON.stringify(queue)));
         taken++;
@@ -4002,14 +4031,14 @@ async function takeInbox(asked = false) {
   if (mine.length) { ui.busy = null; render(); }
   if (queue.length) {
     if (already) ui.waStats = { skipped: 0, already };
-    if (taken) ui.waNotes = { 0: 'הטלפון העלה אותם ל-Drive מתוך הגיבוי של ווטסאפ', 1: 'אין זיפ: הקבצים הגיעו אחד-אחד', 2: `${queue.length} לקריאה` };
+    if (taken) ui.waNotes = { 0: 'הטלפון העלה אותם ל-Drive מתוך הגיבוי של ווטסאפ', 1: 'אין זיפ: הקבצים הגיעו אחד-אחד', 2: queue.some((q) => q.read) ? `${queue.filter((q) => q.read).length} כבר נקראו בטלפון · ${queue.filter((q) => !q.read).length} לקריאה` : `${queue.length} לקריאה` };
     await importQueue(cache);
     if (failed) note(`${ui.message?.text ?? ''} ${failed} קבצים מווטסאפ לא ירדו מ-Drive, וינסו שוב בפתיחה הבאה.`.trim());
   } else if (failed) note(`${failed} קבצים מווטסאפ לא ירדו מ-Drive. ננסה שוב בפתיחה הבאה.`);
   else if (asked || OPENED.has('wa')) {
     OPENED.delete('wa'); // said once, not after every renewal
-    const others = files.length - mine.length;
-    note(others ? `${others} קבצים מווטסאפ נקראים עכשיו במכשיר אחר.` : already ? 'הקבצים מווטסאפ כבר באפליקציה.' : inAndroidApp() ? 'לא הועלו קבצים חדשים מווטסאפ. תמונות שמחכות לבחירה נמצאות במסך הווטסאפ.' : 'אין קבצים חדשים מווטסאפ. הטלפון מעלה אותם כל בוקר, או מכפתור הווטסאפ באפליקציה בטלפון.', 'ok');
+    const others = files.length - mine.length - phone.length;
+    note(phone.length ? `הטלפון קורא עכשיו ${phone.length} קבצים מווטסאפ ברקע. אפשר לסגור את האפליקציה, והחשבוניות יתווספו כאן בפתיחה הבאה.` : others ? `${others} קבצים מווטסאפ נקראים עכשיו במכשיר אחר.` : already ? 'הקבצים מווטסאפ כבר באפליקציה.' : inAndroidApp() ? 'לא הועלו קבצים חדשים מווטסאפ. תמונות שמחכות לבחירה נמצאות במסך הווטסאפ.' : 'אין קבצים חדשים מווטסאפ. הטלפון מעלה אותם כל בוקר, או מכפתור הווטסאפ באפליקציה בטלפון.', 'ok');
   }
 }
 
@@ -4077,7 +4106,7 @@ async function importQueue(cache) {
     return note(stats.already ? `כל ${stats.already} הקבצים כבר באפליקציה (או נבדקו ולא היו חשבוניות).` : 'לא נמצאו קבצי חשבוניות (PDF או תמונות).', 'ok');
   }
   const wa = queue.some((q) => (q.src ?? 'whatsapp') === 'whatsapp');
-  const text = `${wa ? `מייבא מווטסאפ${queue[0].chat ? ` (${queue[0].chat})` : ''}` : 'מייבא את הקבצים'}: קורא כל קובץ, אחד בכל פעם`;
+  const text = `${wa ? `מייבא מווטסאפ${queue[0].chat ? ` (${queue[0].chat})` : ''}` : 'מייבא את הקבצים'}: ${queue.every((q) => q.read) ? 'מוסיף את מה שהטלפון כבר קרא' : 'קורא כל קובץ, אחד בכל פעם'}`;
   ui.busy = { import: true, steps: { at: 3, notes: notes ?? { 0: 'הושלם כשהקובץ שותף, בפתיחה קודמת של האפליקציה', 1: 'הושלם בפתיחה קודמת', 2: 'הושלם בפתיחה קודמת: הקבצים שנמצאו מחכים כאן לקריאה' } }, text, done: 0, total: queue.length, hint: 'השאר את האפליקציה פתוחה: המסך נשאר דולק עד שהייבוא נגמר. אם היא תיסגר, הייבוא ייעצר וימשיך מאותו קובץ כשתפתח אותה שוב.' };
   ui.message = null;
   // A phone stops a page it does not show (the app closed, or the screen off): the screen stays on while importing.
@@ -4096,11 +4125,12 @@ async function importQueue(cache) {
     // Already here (imported on another device, from the same chat) or found before not to be an invoice: skipped.
     const known = data.invoices.some((i) => i.sha256 === q.sha) || data.seenFiles?.[q.sha];
     if (known) stats.already++;
-    const file = known ? null : await cache.match('wa/' + q.sha);
-    if (file) {
-      const bytes = new Uint8Array(await file.arrayBuffer()), type = mimeType(q.name);
+    const file = known || q.read ? null : await cache.match('wa/' + q.sha);
+    if (file || (q.read && !known)) {
+      const bytes = file && new Uint8Array(await file.arrayBuffer()), type = mimeType(q.name);
       let x = null;
-      for (let attempt = 0; ; attempt++) {
+      if (q.read) x = fromExtraction(q.read); // read by the phone in the background: no second call to Gemini
+      for (let attempt = 0; !x; attempt++) {
         ui.busy.phase = 'קורא את החשבונית'; render();
         try { x = fromExtraction(await readFile(q.name, type, bytes)); break; } catch (e) {
           if (e.fatal) { stop = e; break; }
@@ -4132,7 +4162,7 @@ async function importQueue(cache) {
         if (x.status === 'error') stats.failed++; else stats.added++;
       }
     }
-    if (q.inbox) await withToken(() => settleInbox(q.inbox)).catch((e) => console.warn('wa-inbox', e)); // left there, the next look settles it
+    if (q.inbox) await withToken(() => settleInbox(q.inbox, q.reading)).catch((e) => console.warn('wa-inbox', e)); // left there, the next look settles it
     queue.shift();
     if (!keepFile) await cache.delete('wa/' + q.sha);
     await cache.put('wa-queue', new Response(JSON.stringify(queue)));
@@ -4140,7 +4170,7 @@ async function importQueue(cache) {
     mark();
     save(ui.busy.done % 3 === 0);
     render();
-    if (queue.length) await sleep(3000);
+    if (queue.length && !q.read) await sleep(3000);
   }
   document.removeEventListener('visibilitychange', keepAwake);
   lock?.release().catch(() => {});

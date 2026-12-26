@@ -28,7 +28,8 @@ the data is kept.
 | `index.html`, `style.css` | The page and its styles |
 | `app.js` | The app: state, Gmail scan, Drive sync, every tab |
 | `gmail.js` | Gmail search and attachment/link handling |
-| `reader.js` | Reading a document with Gemini (AI Studio key kept in the browser only) |
+| `reader.js` | Reading a document with Gemini (AI Studio key kept in the browser) |
+| `reading.json` | The end of the prompt, the shape of the answer and the models, for the site and the Android app |
 | `platlines.js` | The short lines Gemini reads from delivery-platform documents (`platform_lines`, `PLAT_V`) and the per-platform tables made of them |
 | `whatsapp.js` | Unzipping a WhatsApp chat export and matching files to messages |
 | `meat.js` | The meat tab's rules: a POS items report (xlsx, read with no library) turned into kilos of beef, lamb and chicken breast per dish |

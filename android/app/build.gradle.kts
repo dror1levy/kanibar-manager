@@ -11,8 +11,8 @@ android {
         applicationId = "app.kanibar"
         minSdk = 26
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
     }
 
     buildTypes {
@@ -27,6 +27,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+// The prompt and the answer's shape, from the site's own files (Gemini.kt; used when the site's cannot be fetched).
+val readingAssets = tasks.register<Sync>("readingAssets") {
+    from(rootDir.resolve("../reading.json"), rootDir.resolve("../cloud/prompt.json"))
+    into(layout.buildDirectory.dir("readingAssets"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("readingAssets").get().asFile)
+tasks.named("preBuild") { dependsOn(readingAssets) }
 
 dependencies {
     // Shows the site itself, in Chrome's engine, with no address bar (Trusted Web Activity).
@@ -44,4 +52,5 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517") // the phone has its own; unit tests have only a stub
 }

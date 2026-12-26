@@ -4,17 +4,9 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.os.Environment
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Invoices from chosen WhatsApp contacts (owner, 2026-12-15) and groups (2026-12-26), read from WhatsApp's own encrypted
@@ -56,9 +48,7 @@ class WhatsAppBackup(private val context: Context) {
     /** Keeps the 64 digits sealed by the keystore. False when they are not a key. */
     fun saveKey(text: String): Boolean {
         val root = WaBackup.parseKey(text) ?: return false
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, keystoreKey()) }
-        val sealed = cipher.iv + cipher.doFinal(root)
-        prefs.edit().putString("key", Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+        prefs.edit().putString("key", Sealed(ALIAS).seal(root)).apply()
         return true
     }
 
@@ -70,23 +60,7 @@ class WhatsAppBackup(private val context: Context) {
         synchronized(LOCK) { File(context.cacheDir, "wa").deleteRecursively() }
     }
 
-    private fun root(): ByteArray {
-        val sealed = Base64.decode(prefs.getString("key", null) ?: throw IllegalStateException("no key"), Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, keystoreKey(), GCMParameterSpec(128, sealed, 0, 12))
-        return cipher.doFinal(sealed, 12, sealed.size - 12)
-    }
-
-    private fun keystoreKey(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .build())
-        }.generateKey()
-    }
+    private fun root(): ByteArray = Sealed(ALIAS).open(prefs.getString("key", null) ?: throw IllegalStateException("no key"))
 
     // --- access and the contacts chosen -----------------------------------------------------------
 

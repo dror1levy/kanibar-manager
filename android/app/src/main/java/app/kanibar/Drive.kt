@@ -15,6 +15,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -49,6 +50,24 @@ object DriveAuth {
     }
 }
 
+/** Drive with a token taken silently; one refused by Google is replaced once. */
+class DriveSession(private val context: Context) {
+    private var token: String? = null
+
+    suspend fun <T> call(what: (Drive) -> T): T {
+        val t = token ?: fresh()
+        return try {
+            what(Drive(t))
+        } catch (e: DriveException) {
+            if (e.code != 401) throw e
+            DriveAuth.forget(context, t)
+            what(Drive(fresh()))
+        }
+    }
+
+    private suspend fun fresh(): String = (DriveAuth.silentToken(context) ?: throw WhatsAppSender.NeedsSignIn()).also { token = it }
+}
+
 class DriveException(val code: Int, message: String) : IOException("Drive $code: $message")
 
 /** The little of Drive's API that is needed here. Blocking: call off the main thread. */
@@ -73,15 +92,53 @@ class Drive(private val token: String) {
     /**
      * Puts [file] in the site's folder with role=[INBOX]: the site takes it from there into its import
      * queue (app.js takeInbox) and changes the role. [about] (who sent it, when, the group) goes in the
-     * description: an app property holds 124 bytes only.
+     * description: an app property holds 124 bytes only. [phoneReads]: this app will read it too (ReadWorker), so the site waits for it.
      */
-    fun send(file: File, name: String, mime: String, folder: String, sha256: String, about: JSONObject) {
+    fun send(file: File, name: String, mime: String, folder: String, sha256: String, about: JSONObject, phoneReads: Boolean) {
         val meta = JSONObject().put("name", name).put("parents", JSONArray().put(folder)).put("description", about.toString())
-            .put("appProperties", JSONObject().put("app", APP).put("role", INBOX).put("from", "wa-phone").put("sha256", sha256))
-        val body = MultipartBody.Builder().setType("multipart/related".toMediaType())
-            .addPart(meta.toString().toRequestBody(json)).addPart(file.asRequestBody(mime.toMediaType())).build()
-        run(Request.Builder().url(upload.newBuilder().addQueryParameter("uploadType", "multipart").addQueryParameter("fields", "id").build()).post(body))
+            .put("appProperties", JSONObject().put("app", APP).put("role", INBOX).put("from", "wa-phone").put("sha256", sha256)
+                .apply { if (phoneReads) put("phoneAt", System.currentTimeMillis().toString()) })
+        create(meta, file.asRequestBody(mime.toMediaType()))
     }
+
+    private fun create(meta: JSONObject, content: RequestBody): String {
+        val body = MultipartBody.Builder().setType("multipart/related".toMediaType())
+            .addPart(meta.toString().toRequestBody(json)).addPart(content).build()
+        return run(Request.Builder().url(upload.newBuilder().addQueryParameter("uploadType", "multipart").addQueryParameter("fields", "id").build()).post(body)).getString("id")
+    }
+
+    /** A file waiting for the site, and its app properties (who claimed it, its reading). */
+    data class Waiting(val id: String, val mime: String, val props: Map<String, String>)
+
+    /** What waits in the inbox, the oldest first. */
+    fun inbox(): List<Waiting> =
+        list("appProperties has { key='app' and value='$APP' } and appProperties has { key='role' and value='$INBOX' } and trashed=false", "files(id,mimeType,createdTime,appProperties)")
+            .sortedBy { it.optString("createdTime") }.map { Waiting(it.getString("id"), it.getString("mimeType"), props(it)) }
+
+    /** The app properties now; none when the file is in the bin or gone. */
+    fun props(id: String): Map<String, String> = try {
+        run(Request.Builder().url(files.newBuilder().addPathSegment(id).addQueryParameter("fields", "trashed,appProperties").build()))
+            .let { if (it.optBoolean("trashed")) emptyMap() else props(it) }
+    } catch (e: DriveException) { if (e.code == 404) emptyMap() else throw e }
+
+    private fun props(o: JSONObject): Map<String, String> = o.optJSONObject("appProperties")?.let { p -> p.keys().asSequence().associateWith { p.getString(it) } }.orEmpty()
+
+    /** Sets app properties; null removes one. */
+    fun patch(id: String, props: Map<String, String?>) {
+        val body = JSONObject().put("appProperties", JSONObject().apply { props.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } })
+        run(Request.Builder().url(files.newBuilder().addPathSegment(id).addQueryParameter("fields", "id").build()).patch(body.toString().toRequestBody(json)))
+    }
+
+    fun bytes(id: String): ByteArray =
+        http.newCall(Request.Builder().url(files.newBuilder().addPathSegment(id).addQueryParameter("alt", "media").build()).header("Authorization", "Bearer $token").build()).execute().use { r ->
+            if (!r.isSuccessful) throw DriveException(r.code, r.body?.string().orEmpty().take(300))
+            r.body!!.bytes()
+        }
+
+    /** Puts the finished reading of the file [of] in Drive; its id goes in that file's `reading` property. */
+    fun saveReading(folder: String, of: String, reading: JSONObject): String =
+        create(JSONObject().put("name", "קריאה-$of.json").put("parents", JSONArray().put(folder)).put("mimeType", "application/json")
+            .put("appProperties", JSONObject().put("app", APP).put("role", "wa-reading").put("of", of)), reading.toString().toRequestBody(json))
 
     private fun list(q: String, fields: String): List<JSONObject> {
         val out = ArrayList<JSONObject>()

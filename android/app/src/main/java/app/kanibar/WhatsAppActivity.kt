@@ -137,6 +137,9 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: (sent: Boolean) -> Unit) 
     var backupAt by remember { mutableStateOf<Long?>(null) }
     var handled by remember { mutableStateOf(wa.handled()) }
     var auto by remember { mutableStateOf(wa.auto) }
+    val reader = remember { ReaderSettings(context.applicationContext) }
+    var reads by remember { mutableStateOf(reader.hasKey) }
+    var readStatus by remember { mutableStateOf(reader.status()) }
     // Until the first look at the phone nothing is said (not "no backup", not "not read").
     var loaded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -147,8 +150,11 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: (sent: Boolean) -> Unit) 
 
     suspend fun look() {
         withContext(Dispatchers.IO) { summary = wa.summary(); backupAt = if (canRead) wa.backupAt() else null; handled = wa.handled() }
+        reads = reader.hasKey; readStatus = reader.status()
         loaded = true
     }
+    // What was left unread goes on when the screen opens.
+    LaunchedEffect(Unit) { ReadWorker.start(context.applicationContext) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { canRead = wa.canRead; scope.launch { look() } }
 
     // --- Drive ---
@@ -221,7 +227,7 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: (sent: Boolean) -> Unit) 
             r.onSuccess {
                 wa.markHandled(emptyList(), skip)
                 if (it.failed > 0) error = context.getString(R.string.wa_sent_failed, it.failed, it.error)
-                else said = context.getString(R.string.wa_sent, it.sent + it.known)
+                else said = context.getString(if (reader.hasKey) R.string.wa_sent_reading else R.string.wa_sent, it.sent + it.known)
             }.onFailure {
                 if (it is WhatsAppSender.NeedsSignIn) signedIn = false
                 error = WhatsAppDailyWorker.errorText(context, it)
@@ -353,6 +359,22 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: (sent: Boolean) -> Unit) 
                 }
             }
 
+            if (hasKey) item {
+                Section(stringResource(R.string.reader_title)) {
+                    readStatus?.let { s -> Hint(stringResource(R.string.reader_last, timeText(s.at), listOfNotNull(if (s.read > 0) stringResource(R.string.reader_done, s.read) else null, s.error).joinToString(" · "))) }
+                    if (reads) {
+                        Hint(stringResource(R.string.reader_on))
+                        TextButton(onClick = { reader.forgetKey(); reads = false }) { Text(stringResource(R.string.reader_forget), color = MaterialTheme.colorScheme.error) }
+                    } else {
+                        Hint(stringResource(R.string.reader_hint))
+                        var text by remember { mutableStateOf("") }
+                        OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.reader_label)) }, singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                        Button(onClick = { if (reader.saveKey(text)) { text = ""; reads = true; readStatus = reader.status(); ReadWorker.start(context.applicationContext) } },
+                            enabled = Gemini.parseKey(text) != null, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.reader_save)) }
+                    }
+                }
+            }
             item { Contacts(contacts) { contacts = it; wa.contacts = it } }
             item { Groups(groups, canAdd = canRead && hasKey && busy == null, onAdd = ::openGroups) { groups = it; wa.groups = it } }
             item {
