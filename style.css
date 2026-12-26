@@ -774,6 +774,7 @@ button.person .person-now { display: -webkit-box; -webkit-box-orient: vertical; 
 .pn-tick { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 8px; border-width: 2px; color: var(--ok); font-weight: 700; }
 .pn-dot { flex: none; width: 28px; text-align: center; color: var(--muted); }
 .pn-late { color: var(--warn); font-weight: 600; }
+.pn-voice { display: inline-block; background: #e3f6e9; color: #1b7f3b; border-radius: 6px; padding: 0 6px; }
 .pn-quote { font-size: 13px; color: var(--muted); border-inline-start: 3px solid var(--line); padding-inline-start: 8px; margin-top: 4px; }
 .people textarea, .person-form textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: var(--card); resize: vertical; }
 .person-form { max-width: 560px; }

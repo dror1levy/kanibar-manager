@@ -139,10 +139,14 @@ use the content and people may read it: everyone's chats go to the free Gemini).
   (its key), `notes`, `done` (note id -> time). The invoices' contacts are another list. The phone gets it as a file of its own
   (`role=wa-people`), without the notes.
 - **On the phone:** off until the switch in the WhatsApp screen is turned on. Every morning, after the night's backup (or "run now"),
-  the new messages of those chats, the owner's too, go to Gemini with the notes so far; the first time, 90 days back. Voice messages
-  are only counted. Numbers of 6 digits and more are taken out before sending (`People.scrub`). The words of the chat are never saved.
+  the new messages of those chats, the owner's too, go to Gemini with the notes so far; the first time, 90 days back. Numbers
+  of 6 digits and more are taken out of the text before sending (`People.scrub`). The words of the chat are never saved.
+- **Voice messages** (owner, 2026-12-26): their recordings go to Gemini first, a few together, to be written down (`Gemini.hear`,
+  `voice_prompt`), and the words then join the messages, scrubbed like them. A number spoken in a recording cannot be taken out before
+  it is sent. The transcript is not saved. A note taken from one is marked `voice` (by where its quote was found) and shown with
+  "🎤 מהקלטה קולית". One whose file is gone, or that could not be made out, is only counted.
 - **The summary:** a file for each person (`role=wa-people-summary`, `person`): `now`, `items` (`id, type` open/agreed, `text, who, due, date,
-  quote, unsure, closed`), `last`, `voice`, and `through`: up to when each chat was read. Gemini only adds notes and closes open ones, so
+  quote, unsure, voice, closed`), `last`, `heard` and `voice` (voice messages written down, and not), and `through`: up to when each chat was read. Gemini only adds notes and closes open ones, so
   a bad answer cannot wipe what was there. A quote not found in the messages is dropped and the note marked `unsure`.
 - **The prompt** is `people.json`, fetched from the site (a copy is built into the app): raise its `v` with every change.
 - Nothing of this goes to the employees' app. Deleting a card moves its summary to Drive's bin.

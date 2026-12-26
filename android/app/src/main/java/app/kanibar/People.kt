@@ -14,15 +14,26 @@ object People {
     /** Someone picked on the site (people.js): [phones] as WhatsApp keeps them, [groups] by name, [done] the notes the owner ticked off. */
     data class Person(val id: String, val name: String, val kind: String, val phones: Set<String>, val groups: Set<String>, val done: Set<String>)
 
-    /** A message of a chat with someone picked. [source]: [ofPhone] or [ofGroup]. [who]: the writer's name, [OWNER] for the owner. */
-    data class Message(val source: String, val at: Long, val who: String, val text: String, val voice: Boolean = false)
+    /** A message of a chat with someone picked. [source]: [ofPhone] or [ofGroup]. [who]: the writer's name, [OWNER] for the owner.
+     *  [voice]: a voice message; [text] is then what was heard in it, empty until it was written down. [file], [mime]: the recording. */
+    data class Message(val source: String, val at: Long, val who: String, val text: String, val voice: Boolean = false, val file: String? = null, val mime: String? = null) {
+        val unheard: Boolean get() = voice && text.isBlank()
+    }
 
     const val OWNER = "אני"
+    /** Before the words of a voice message; [VOICE] stands for one whose words are not known. */
+    const val HEARD = "[הקלטה]"
     const val VOICE = "[הודעה קולית]"
     /** How far back the first reading of a chat goes. */
     const val FIRST_DAYS = 90
     private const val CHUNK = 40_000
-    private const val LONGEST = 3_000
+    private const val LONGEST = 6_000
+    /** A portion's room for a voice message not written down yet, and how many of them it may have: each takes time. */
+    private const val VOICE_ROOM = 1_500
+    private const val VOICES = 24
+    /** Recordings sent together, by count and bytes: a request may have 20 MB, and base64 adds a third. */
+    private const val TOGETHER = 6
+    private const val BYTES = 9_000_000L
 
     fun ofPhone(phone: String) = "p:$phone"
     fun ofGroup(name: String) = "g:" + groupKey(name)
@@ -57,20 +68,40 @@ object People {
 
     private fun line(m: Message, zone: ZoneId): String {
         val t = Instant.ofEpochMilli(m.at).atZone(zone)
-        val said = if (m.voice) VOICE else scrub(m.text).replace(Regex("\\s*\\n\\s*"), " / ").take(LONGEST)
+        val said = if (m.unheard) VOICE else (if (m.voice) "$HEARD " else "") + scrub(m.text).replace(Regex("\\s*\\n\\s*"), " / ").take(LONGEST)
         return "[%s %02d:%02d] %s: %s".format(java.util.Locale.ROOT, t.toLocalDate(), t.hour, t.minute, m.who, said)
     }
 
     /** The messages in portions one request can hold. */
     fun portions(messages: List<Message>, zone: ZoneId = ZoneId.systemDefault()): List<List<Message>> {
         val out = ArrayList<MutableList<Message>>()
-        var size = CHUNK
+        var size = CHUNK; var voices = 0
         for (m in messages) {
-            val n = line(m, zone).length + 1
-            if (size + n > CHUNK) { out += ArrayList<Message>(); size = 0 }
-            out.last() += m; size += n
+            val n = line(m, zone).length + 1 + if (m.unheard) VOICE_ROOM else 0
+            if (size + n > CHUNK || (m.unheard && voices == VOICES)) { out += ArrayList<Message>(); size = 0; voices = 0 }
+            out.last() += m; size += n; if (m.unheard) voices++
         }
         return out
+    }
+
+    /** Recordings ([size] in bytes, 0 when the file is not there) in groups that go in one request; one too large is left out. */
+    fun <T> together(recordings: List<T>, size: (T) -> Long): List<List<T>> {
+        val out = ArrayList<MutableList<T>>()
+        var sum = 0L
+        for (r in recordings) {
+            val n = size(r)
+            if (n <= 0 || n > BYTES) continue
+            if (out.isEmpty() || sum + n > BYTES || out.last().size == TOGETHER) { out += ArrayList<T>(); sum = 0 }
+            out.last() += r; sum += n
+        }
+        return out
+    }
+
+    /** The type Gemini knows a recording by, without its codecs; null for one it does not take. */
+    fun audio(mime: String?): String? = when (val m = mime?.substringBefore(';')?.trim()?.lowercase()) {
+        "audio/ogg", "audio/opus", "audio/aac", "audio/mpeg", "audio/mp3", "audio/wav", "audio/flac", "audio/m4a" -> m
+        "audio/mp4", "audio/x-m4a" -> "audio/m4a"
+        else -> null
     }
 
     /** What Gemini is asked, after the prompt of people.json. */
@@ -87,7 +118,8 @@ object People {
 
     /**
      * The summary after a portion: what was there stays, the new notes are added and those that were settled are marked, so
-     * nothing is lost by a bad answer. A quote that is not in the messages is dropped, and the note marked `unsure`.
+     * nothing is lost by a bad answer. A quote that is not in the messages is dropped, and the note marked `unsure`. A note taken
+     * from a voice message is marked `voice`: by where its quote is, and only without a quote by what Gemini says.
      */
     fun merge(p: Person, state: JSONObject?, answer: JSONObject, portion: List<Message>, now: Long): JSONObject {
         val kept = items(state).map { JSONObject(it.toString()) }
@@ -95,7 +127,7 @@ object People {
         val last = portion.maxOf { it.at }
         for (i in kept) if (i.getString("id") in closed && isOpen(i, p)) i.put("closed", last)
         val known = kept.map { plain(it.getString("text")) }.toMutableSet()
-        val said = portion.map { plain(scrub(it.text)) }
+        val (heard, written) = portion.partition { it.voice }.let { (v, w) -> v.map { plain(scrub(it.text)) } to w.map { plain(scrub(it.text)) } }
         val fresh = ArrayList<JSONObject>()
         answer.optJSONArray("new_items")?.let { a ->
             for (n in 0 until a.length()) {
@@ -103,16 +135,20 @@ object People {
                 val text = scrub(o.optString("text").trim()).take(300)
                 if (text.isEmpty() || !known.add(plain(text))) continue
                 val quote = scrub(o.optString("quote").trim()).take(160)
-                val found = plain(quote).let { q -> q.isNotEmpty() && said.any { q in it } }
+                val q = plain(quote)
+                val inVoice = q.isNotEmpty() && heard.any { q in it }; val inText = q.isNotEmpty() && written.any { q in it }
+                val found = inVoice || inText
+                val voice = if (inVoice != inText) inVoice else o.optBoolean("from_voice") && heard.any { it.isNotEmpty() }
                 fresh += JSONObject().put("id", now.toString(36) + "-" + n).put("type", if (o.optString("type") == "agreed") "agreed" else "open")
                     .put("text", text).put("who", o.optString("who").trim().take(60)).put("due", day(o.optString("due"))).put("date", day(o.optString("date")))
-                    .put("quote", if (found) quote else "").apply { if (!found) put("unsure", true) }
+                    .put("quote", if (found) quote else "").apply { if (!found) put("unsure", true); if (voice) put("voice", true) }
             }
         }
         val through = JSONObject(state?.optJSONObject("through")?.toString() ?: "{}")
         for ((source, ms) in portion.groupBy { it.source }) through.put(source, maxOf(through.optLong(source), ms.maxOf { it.at }))
         return JSONObject().put("v", 1).put("person", p.id).put("at", now).put("last", maxOf(state?.optLong("last") ?: 0L, last)).put("through", through)
-            .put("voice", (state?.optInt("voice") ?: 0) + portion.count { it.voice })
+            .put("voice", (state?.optInt("voice") ?: 0) + portion.count { it.unheard })
+            .put("heard", (state?.optInt("heard") ?: 0) + portion.count { it.voice && !it.unheard })
             .put("now", scrub(answer.optString("now").trim()).take(600).ifEmpty { state?.optString("now").orEmpty() })
             .put("items", JSONArray(kept + fresh))
     }

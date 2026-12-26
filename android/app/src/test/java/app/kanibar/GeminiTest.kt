@@ -24,6 +24,12 @@ class GeminiTest {
 
     @Test fun readsTheAnswerWithoutItsThoughts() = assertEquals(12.5, read(good()).first.getOrThrow().getDouble("total"), 0.0)
 
+    @Test fun writesDownEachRecordingInItsPlace() {
+        fun hear(json: String, n: Int) = runCatching { runBlocking { Gemini(ask, { _, _ -> good(json) }) {}.hear(List(n) { "audio/ogg" to byteArrayOf(1) }) } }
+        assertEquals(listOf("א", ""), hear("""{"recordings":[{"number":2,"text":""},{"number":1,"text":" א "}]}""", 2).getOrThrow())
+        assertTrue(hear("""{"recordings":[{"number":1,"text":"א"}]}""", 2).exceptionOrNull() is Gemini.Unread)
+    }
+
     @Test fun readsAnAnswerInACodeFence() = assertFalse(read(good("```json\n{\"is_invoice\":false}\n```")).first.getOrThrow().getBoolean("is_invoice"))
 
     @Test fun waitsLongerEachTimeOn429() {

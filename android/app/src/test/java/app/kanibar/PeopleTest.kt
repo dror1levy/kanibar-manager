@@ -73,9 +73,31 @@ class PeopleTest {
         assertEquals(3, items(two).map { it.getString("id") }.toSet().size)
     }
 
+    @Test fun aNoteFromAVoiceMessageIsMarked() {
+        val said = listOf(m(t0, "המחיר לקילו 38 שקל", voice = true), m(t0 + 1, "אשלח זיכוי מחר"), m(t0 + 2, "", voice = true))
+        fun one(quote: String, flag: Boolean) = items(People.merge(dani, null, answer("", listOf(item("agreed", "משהו", quote).put("from_voice", flag))), said, t0 + 9)).single()
+        assertTrue(one("לקילו 38 שקל", false).getBoolean("voice")) // where the quote is decides
+        assertFalse(one("אשלח זיכוי", true).has("voice"))
+        assertTrue(one("לא נאמר", true).getBoolean("voice")); assertFalse(one("לא נאמר", false).has("voice"))
+        val s = People.merge(dani, null, answer("", emptyList()), said, t0 + 9)
+        assertEquals(1, s.getInt("voice")); assertEquals(1, s.getInt("heard"))
+        val r = People.request(dani, null, said, ZoneOffset.UTC)
+        assertTrue("${People.HEARD} המחיר" in r); assertTrue(r.endsWith(People.VOICE))
+    }
+
+    @Test fun recordingsGoTogetherByCountAndSize() {
+        assertEquals(listOf(6, 1), People.together(List(7) { 10L }) { it }.map { it.size })
+        assertEquals(listOf(listOf(5_000_000L), listOf(5_000_000L)), People.together(listOf(5_000_000L, 0L, 99_000_000L, 5_000_000L)) { it })
+        assertEquals("audio/ogg", People.audio("audio/ogg; codecs=opus")); assertEquals(null, People.audio("video/mp4")); assertEquals(null, People.audio(null))
+    }
+
+    @Test fun aPortionHasOnlySoManyRecordings() =
+        assertEquals(listOf(24, 6), People.portions(List(30) { m(t0 + it, "", voice = true) }).map { it.size })
+
     @Test fun thePromptFileIsWhole() {
         val f = listOf(File("../../people.json"), File("../people.json"), File("people.json")).first { it.exists() }
         val ask = Ask.people(f.readText())
         assertTrue(ask.models.isNotEmpty()); assertTrue(ask.schema.getJSONObject("properties").has("new_items")); assertTrue("closed" in ask.prompt)
+        assertTrue(Ask.voice(f.readText()).schema.getJSONObject("properties").has("recordings"))
     }
 }
