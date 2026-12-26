@@ -27,6 +27,11 @@ class PeopleTest {
 
     @Test fun aGroupIsFoundByItsNameWhateverTheSpaces() = assertTrue(People.ofGroup("\u200fקניבר הזמנות ") in People.sources(dani))
 
+    @Test fun aGroupPickedFromTheListIsKnownByItsJid() {
+        val p = People.parse(JSONObject("""{"people":[{"id":"x","name":"רונה","groups":["972501234567-160@g.us"]}]}""")).single()
+        assertEquals(setOf(People.ofGroup("972501234567-160@g.us")), People.sources(p))
+    }
+
     @Test fun longNumbersAreTakenOut() {
         assertEquals("חשבון [מספר] סניף 123", People.scrub("חשבון 12-345-678901 סניף 123"))
         assertEquals("ת.ז [מספר]", People.scrub("ת.ז 123456789"))

@@ -135,9 +135,10 @@ A summary of what mattered in the chat with each person picked (owner, 2026-12-2
 use the content and people may read it: everyone's chats go to the free Gemini). `people.js` draws it, `peoplesync.js` moves the data,
 `People.kt` holds the phone's rules and `PeopleWorker` runs them.
 
-- **Who:** picked on the site, `data.people` by id: `name`, `kind`, `phones` (as WhatsApp keeps them), `groups` (by name), `supplier`
+- **Who:** picked on the site, `data.people` by id: `name`, `kind`, `phones` (as WhatsApp keeps them), `groups` (jids picked from the phone's list, or a name typed; `groupNames` to show them), `supplier`
   (its key), `notes`, `done` (note id -> time). The invoices' contacts are another list. The phone gets it as a file of its own
-  (`role=wa-people`), without the notes.
+  (`role=wa-people`), without the notes. On the phone a number is picked with the browser's contact picker, which the computer
+  does not have. The groups come from a list the phone leaves on every run (`role=wa-groups`), also when nobody was picked yet.
 - **On the phone:** off until the switch in the WhatsApp screen is turned on. Every morning, after the night's backup (or "run now"),
   the new messages of those chats, the owner's too, go to Gemini with the notes so far; the first time, 90 days back. Numbers
   of 6 digits and more are taken out of the text before sending (`People.scrub`). The words of the chat are never saved.

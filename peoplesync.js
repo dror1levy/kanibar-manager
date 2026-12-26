@@ -1,5 +1,5 @@
 // The people tab's data between the site and the phone. The site leaves the list of people in Drive (role=wa-people), the
-// Android app summarizes their chats (People.kt) and leaves a file for each (role=wa-people-summary), and the site shows them.
+// Android app summarizes their chats (People.kt), leaves the groups' names to pick from (role=wa-groups) and leaves a file for each (role=wa-people-summary), and the site shows them.
 
 import { withToken } from './auth.js';
 import { APP, DRIVE, UPLOAD } from './const.js';
@@ -66,6 +66,15 @@ export async function loadSummaries() {
 export function freshSummaries() {
   if (!ui.token || ui.stale || !tokenFresh() || ui.people?.loading || Date.now() - (ui.people?.at ?? 0) < AGAIN) return;
   loadSummaries().then(() => { if (ui.tab === 'people') render(); });
+}
+/** WhatsApp's groups as the phone last listed them, into ui.waGroups: {at, groups: [{jid, name}]}, or {none} when it never did. */
+export async function loadGroups() {
+  if (ui.waGroups?.loading) return;
+  ui.waGroups = { ...ui.waGroups, loading: true };
+  try {
+    const f = (await withToken(() => driveList(role('wa-groups'), 'id')))[0];
+    ui.waGroups = f ? await withToken(() => drive(`${DRIVE}/${f.id}?alt=media`)) : { none: true };
+  } catch (e) { ui.waGroups = { error: e.message }; }
 }
 /** The summary of someone taken off the list goes to Drive's bin. */
 export async function dropSummary(id) {

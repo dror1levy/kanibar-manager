@@ -32,7 +32,7 @@ class PeopleSettings(context: Context) {
 
 /**
  * Summarizes the chats with the people picked on the site ([People]): takes their list from Drive, reads their new messages from
- * the night's backup, asks Gemini and leaves each one's summary in Drive, where the site shows it (people.js). Each portion is
+ * the night's backup, leaves the groups' names for the site to pick from, asks Gemini and leaves each one's summary in Drive, where the site shows it (people.js). Each portion is
  * saved as it is done, so a run that was stopped goes on from there.
  */
 class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -65,7 +65,11 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     private suspend fun run(wa: WhatsAppBackup, key: String): Result {
         val drive = DriveSession(ctx)
         val people = drive.call { it.people() }?.let(People::parse).orEmpty().filter { People.sources(it).isNotEmpty() }
-        if (people.isEmpty()) return finish(0, ctx.getString(R.string.people_none))
+        if (people.isEmpty()) {
+            val groups = wa.listGroups()
+            drive.call { it.saveGroups(groups) }
+            return finish(0, ctx.getString(R.string.people_none))
+        }
         val files = drive.call { it.summaries() }
         val states = people.associate { p -> p.id to files[p.id]?.let { id -> drive.call { d -> JSONObject(String(d.bytes(id))) } } }
         val first = System.currentTimeMillis() - People.FIRST_DAYS * 24L * 3600 * 1000
@@ -73,6 +77,7 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             .groupBy({ it.first }, { it.second }).mapValues { it.value.min() }
         val names = people.flatMap { p -> p.phones.map { it to p.name } }.toMap()
         val read = wa.messages(names, people.flatMap { it.groups }.toSet(), since)
+        drive.call { it.saveGroups(read.groups) }
 
         val (ask, listen) = loadAsk()
         fun gemini(a: Ask) = Gemini(a, { model, body -> Web.gemini(key, model, body) }) { delay(it) }
