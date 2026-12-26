@@ -15,6 +15,11 @@ android {
         versionName = "1.0"
     }
 
+    buildTypes {
+        // What goes on the phone: not debuggable, signed with this computer's debug key (the one the site and Google know).
+        release { signingConfig = signingConfigs.getByName("debug") }
+    }
+
     buildFeatures { compose = true }
 
     compileOptions {

@@ -144,7 +144,7 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
     // --- Drive ---
     val configText = stringResource(R.string.wa_drive_config)
     val accountText = stringResource(R.string.wa_drive_account, DriveAuth.EMAIL)
-    fun driveError(e: Throwable) { error = if (e is ApiException && e.statusCode == CommonStatusCodes.DEVELOPER_ERROR) configText else "$accountText (${e.message})" }
+    fun driveError(e: Throwable) { error = if (e is ApiException && (e.statusCode == CommonStatusCodes.DEVELOPER_ERROR || "UNREGISTERED" in e.message.orEmpty())) configText else "$accountText (${e.message})" }
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         // Why it did not work is only in the answer Google's screen gives back.
         runCatching { Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(r.data) }
