@@ -88,6 +88,8 @@ a site cannot do: reading WhatsApp's backup, every morning too. The reader was b
   one (`claim`, `claimAt`; void after a day) so two devices do not read it twice, and adds it to the same import
   queue as shared files. Then the file becomes the invoice's own (`role=file`), or goes to Drive's bin if it was
   not an invoice or was here already (`settleInbox`). Reading happens only while the site is open.
+- **Google sign-in**: the OAuth consent screen is "In production", unverified, since 2026-12-26 (in "Testing" grants expire
+  after 7 days). Google needs `privacy.html` for that: keep the page live, and true when the data use changes.
 - **Between the two**: the app opens the site with `?app=1` (`&wa=1` after sending); the site's WhatsApp button
   opens `kanibar://whatsapp`.
 
