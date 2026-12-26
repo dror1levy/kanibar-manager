@@ -20,12 +20,12 @@ export function waPhone(text) {
 /** What the phone needs to know, and no more: the owner's notes stay out. */
 export const phoneList = (people) => ({ v: 1, people: Object.entries(people ?? {}).map(([id, p]) => ({ id, name: p.name, kind: p.kind, phones: p.phones ?? [], groups: p.groups ?? [], done: Object.keys(p.done ?? {}) })) });
 
-/** A person's notes, sorted into what is open, what was settled and what is done. */
+/** A person's notes, sorted into what is open, what was settled, what was told and what is done. */
 export function notesOf(person, summary) {
-  const done = person?.done ?? {}, open = [], agreed = [], closed = [];
-  for (const i of summary?.items ?? []) (done[i.id] || i.closed ? closed : i.type === 'open' ? open : agreed).push(i);
+  const done = person?.done ?? {}, open = [], agreed = [], info = [], closed = [];
+  for (const i of summary?.items ?? []) (done[i.id] || i.closed ? closed : i.type === 'open' ? open : i.type === 'info' ? info : agreed).push(i);
   const latest = (a, b) => (b.date ?? '').localeCompare(a.date ?? '');
-  return { open: open.sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || latest(a, b)), agreed: agreed.sort(latest), closed: closed.sort(latest) };
+  return { open: open.sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || latest(a, b)), agreed: agreed.sort(latest), info: info.sort(latest), closed: closed.sort(latest) };
 }
 
 /** The list in Drive, written when it changed since the last time from here. */

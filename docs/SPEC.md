@@ -157,16 +157,17 @@ use the content and people may read it: everyone's chats go to the free Gemini).
   `stopped`, and turning it off and on in the settings brings it back; the WhatsApp screen has a button to the phone's autostart list.
   It needs the phone unlocked, so it does not run by itself. The ids of WhatsApp's screens may change with its versions: then
   `press` is `failed` and the last backup is read. A computer cannot start a run.
-- **The summary:** a file for each person (`role=wa-people-summary`, `person`): `items` (`id, type` open/agreed, `text, who, due, date,
+- **The summary:** a file for each person (`role=wa-people-summary`, `person`): `items` (`id, type` open/agreed/info, `text, who, due, date,
   quote, unsure, voice, closed, from`), `last`, `voice` (voice messages not written down), and `through`: up to when each chat was read. No text
-  on the person as a whole (owner, 2026-12-26: not needed). An order or a list of missing products is always an open item. Gemini only adds
+  on the person as a whole (owner, 2026-12-26: not needed). Every message goes into an item, the owner's
+  own too (owner, 2026-12-26: most of them matter), except a bare greeting or thanks. An order or a list of missing products is always an open item. Gemini only adds
   notes and closes open ones, so a bad answer cannot wipe what was there. A quote not found in the messages is dropped and the note marked `unsure`.
 - **The original messages** (owner, 2026-12-26): `from` in a note holds the messages it was taken from, up to 6: `at, who, text` (long numbers
   taken out), `voice, image, video, seen, group`, and `media`, the file in Drive (`role=wa-media`, `person`), which the site plays or shows. Gemini names them by the number
   each message has in the request, and the quote's own message is always added. A summary from before
   this (`v` 1) is brought up once by `People.upgrade`: messages are found by the quotes, and the last 7 days are read again.
-- **What was passed over** (owner's complaint, 2026-12-26: a list of missing products was read and left out): `passed` holds what others wrote in the last
-  7 days that no note was taken from, up to 60, without the files. The person's page shows it folded.
+- **What was passed over** (owner's complaint, 2026-12-26: a list of missing products was read and left out): `passed` holds what was written in the last
+  7 days that no note was taken from, up to 100, without the files. The person's page shows it folded.
 - **Pictures and videos** (owner, 2026-12-26): what is in them is written down first (`Gemini.look`, `look_prompt`), like the voice messages, and joins the
   message as `[תמונה]` or `[וידאו]`, so it is read with the messages around it. Numbers in a picture cannot be taken out before it is sent. The file is kept only with a
   note taken from it, and not when Gemini marks it `private` (an ID, a card, a medical paper) or did not look at it. Not looked at: over 9 MB, older

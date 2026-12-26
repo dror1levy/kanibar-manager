@@ -118,8 +118,9 @@ class PeopleTest {
         val said = listOf(m(t0, "חסר חלב"), m(t0 + 1, "אוקיי", who = People.OWNER), m(t0 + 2, "ומה עם הבירה?"))
         val s = People.merge(dani, null, answer("", listOf(item("open", "להזמין חלב", "חסר חלב"))), said, t0 + 9)
         fun passed(s: JSONObject) = s.getJSONArray("passed").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("text") } }
-        assertEquals(listOf("ומה עם הבירה?"), passed(s))
-        assertEquals(emptyList<String>(), passed(People.merge(dani, s, answer("", listOf(item("open", "לבדוק בירה", "עם הבירה"))), said.takeLast(1), t0 + 10)))
+        assertEquals(listOf("אוקיי", "ומה עם הבירה?"), passed(s))
+        assertEquals("info", items(People.merge(dani, null, answer("", listOf(item("info", "המקרר תוקן"))), said, t0 + 9)).single().getString("type"))
+        assertEquals(listOf("אוקיי"), passed(People.merge(dani, s, answer("", listOf(item("open", "לבדוק בירה", "עם הבירה"))), said.takeLast(1), t0 + 10)))
         assertEquals(listOf("חדש"), passed(People.merge(dani, s, answer("", emptyList()), listOf(m(t0 + 8 * 24L * 3600 * 1000, "חדש")), t0 + 8 * 24L * 3600 * 1000)))
     }
 

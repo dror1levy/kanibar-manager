@@ -52,7 +52,7 @@ object People {
     private const val SOURCES = 6
     /** For how long, and how many, messages that no note was taken from are shown: so that nothing is passed over unseen. */
     private const val PASSED_DAYS = 7
-    private const val PASSED = 60
+    private const val PASSED = 100
     /** How far back an older summary is read again, for what the prompt of that time passed over. */
     private const val AGAIN_DAYS = 7
 
@@ -225,7 +225,7 @@ object People {
                 val named = o.optJSONArray("from")?.let { f -> (0 until f.length()).map { f.optInt(it) - 1 } }.orEmpty().filter { it in portion.indices }
                 val quoted = if (found) plains.indices.filter { q in plains[it] }.let { w -> if (w.any { it in named }) emptyList() else w.take(1) } else emptyList()
                 val from = (quoted + named).distinct().take(SOURCES).sorted().onEach(used::add).map { kept(portion[it]) }
-                fresh += JSONObject().put("id", now.toString(36) + "-" + n).put("type", if (o.optString("type") == "agreed") "agreed" else "open")
+                fresh += JSONObject().put("id", now.toString(36) + "-" + n).put("type", o.optString("type").takeIf { it == "agreed" || it == "info" } ?: "open")
                     .put("text", text).put("who", o.optString("who").trim().take(60)).put("due", day(o.optString("due"))).put("date", day(o.optString("date")))
                     .put("quote", if (found) quote else "").apply { if (!found) put("unsure", true); if (voice) put("voice", true); if (from.isNotEmpty()) put("from", JSONArray(from)) }
             }
@@ -237,12 +237,12 @@ object People {
             .put("items", JSONArray(kept + fresh)).put("passed", JSONArray(passed(state, portion, used, now)))
     }
 
-    /** What others wrote lately that no note was taken from, without the files. One read again and noted now leaves the list. */
+    /** What was written lately, by the owner too, that no note was taken from, without the files. One read again and noted now leaves the list. */
     private fun passed(state: JSONObject?, portion: List<Message>, used: Set<Int>, now: Long): List<JSONObject> {
         fun key(o: JSONObject) = listOf(o.getLong("at") / 1000, o.getString("who"), o.optString("text"))
         val read = portion.map { key(kept(it)) }.toSet()
         val before = state?.optJSONArray("passed")?.let { a -> (0 until a.length()).map(a::getJSONObject) }.orEmpty().filter { key(it) !in read }
-        val new = portion.filterIndexed { i, m -> i !in used && m.who != OWNER }.map { kept(it).apply { remove("path"); remove("mime"); put("text", optString("text").take(500)) } }
+        val new = portion.filterIndexed { i, m -> i !in used }.map { kept(it).apply { remove("path"); remove("mime"); put("text", optString("text").take(500)) } }
         return (before + new).filter { it.getLong("at") >= now - PASSED_DAYS * 24L * 3600 * 1000 }.takeLast(PASSED)
     }
 
