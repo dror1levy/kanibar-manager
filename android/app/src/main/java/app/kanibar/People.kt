@@ -50,6 +50,8 @@ object People {
     const val FORM = 2
     /** The most messages kept with one note. */
     private const val SOURCES = 6
+    /** The most products kept with one note. */
+    private const val PRODUCTS = 200
     /** For how long, and how many, messages that no note was taken from are shown: so that nothing is passed over unseen. */
     private const val PASSED_DAYS = 7
     private const val PASSED = 100
@@ -227,7 +229,7 @@ object People {
                 val from = (quoted + named).distinct().take(SOURCES).sorted().onEach(used::add).map { kept(portion[it]) }
                 fresh += JSONObject().put("id", now.toString(36) + "-" + n).put("type", o.optString("type").takeIf { it == "agreed" || it == "info" } ?: "open")
                     .put("text", text).put("who", o.optString("who").trim().take(60)).put("due", day(o.optString("due"))).put("date", day(o.optString("date")))
-                    .put("quote", if (found) quote else "").apply { if (!found) put("unsure", true); if (voice) put("voice", true); if (from.isNotEmpty()) put("from", JSONArray(from)) }
+                    .put("quote", if (found) quote else "").apply { if (!found) put("unsure", true); if (voice) put("voice", true); if (from.isNotEmpty()) put("from", JSONArray(from)); products(o)?.let { put("list", it) } }
             }
         }
         val through = JSONObject(state?.optJSONObject("through")?.toString() ?: "{}")
@@ -235,6 +237,15 @@ object People {
         return JSONObject().put("v", FORM).put("person", p.id).put("at", now).put("last", maxOf(state?.optLong("last") ?: 0L, last)).put("through", through)
             .put("voice", (state?.optInt("voice") ?: 0) + portion.count { it.unheard })
             .put("items", JSONArray(kept + fresh)).put("passed", JSONArray(passed(state, portion, used, now)))
+    }
+
+    /** The products of an order, one by one, as the site shows and ticks them (orders.js); null when it is not a list. */
+    private fun products(o: JSONObject): JSONArray? {
+        val a = o.optJSONArray("products") ?: return null
+        fun words(p: JSONObject, k: String, most: Int) = scrub(p.optString(k).trim()).take(most)
+        val out = (0 until a.length()).mapNotNull(a::optJSONObject).filter { it.optString("name").isNotBlank() }.take(PRODUCTS)
+            .map { p -> JSONObject().put("group", words(p, "group", 60)).put("name", words(p, "name", 120)).put("amount", words(p, "amount", 40)).put("note", words(p, "note", 160)) }
+        return if (out.size < 2) null else JSONArray(out)
     }
 
     /** What was written lately, by the owner too, that no note was taken from, without the files. One read again and noted now leaves the list. */

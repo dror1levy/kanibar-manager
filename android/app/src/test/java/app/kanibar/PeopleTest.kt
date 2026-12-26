@@ -62,6 +62,14 @@ class PeopleTest {
         assertEquals("כבר טופל", notes.getJSONArray("agreed_or_done").getString(0))
     }
 
+    @Test fun anOrderKeepsItsProductsOneByOne() {
+        fun product(name: String, group: String = "", amount: String = "", note: String = "") = JSONObject().put("group", group).put("name", name).put("amount", amount).put("note", note)
+        fun list(vararg p: JSONObject) = items(People.merge(dani, null, answer("", listOf(item("open", "מוצרים חסרים").put("products", JSONArray(p.toList())))), listOf(m(t0, "חסר חלב")), t0 + 9)).single().optJSONArray("list")
+        val two = list(product("חסה", "ירקות", "10", "טרייה"), product(" "), product("חלב", note = "050-1234567"))!!
+        assertEquals(2, two.length()); assertEquals("ירקות", two.getJSONObject(0).getString("group")); assertEquals("10", two.getJSONObject(0).getString("amount")); assertEquals("[מספר]", two.getJSONObject(1).getString("note"))
+        assertEquals(null, list()); assertEquals(null, list(product("חלב")))
+    }
+
     @Test fun addsClosesAndNeverLoses() {
         val said = listOf(m(t0, "אשלח לך זיכוי מחר, בסדר?"), m(t0 + 10, "", voice = true))
         val one = People.merge(dani, null, answer("מחכים לזיכוי", listOf(item("open", "דני ישלח זיכוי", "אשלח לך זיכוי מחר", "2026-12-16"), item("agreed", "קילו ב-38 ש\"ח", "38 לקילו"), item("open", " "))), said, t0 + 100)

@@ -1,9 +1,11 @@
 package app.kanibar
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.provider.Settings
@@ -13,10 +15,12 @@ import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -107,12 +111,32 @@ class WaBackupService : AccessibilityService() {
             return Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().split(':').any { ComponentName.unflattenFromString(it) == me }
         }
 
+        /**
+         * Has the phone start a service that it closed and left closed, the way the switch in its settings does: off and on again.
+         * Only when the owner allowed it once from the computer (`adb shell pm grant app.kanibar android.permission.WRITE_SECURE_SETTINGS`),
+         * and never one that the owner did not turn on. The other services in the list stay as they are.
+         */
+        private suspend fun wake(context: Context) {
+            if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return
+            val me = ComponentName(context, WaBackupService::class.java)
+            val list = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            fun put(v: String) = Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, v)
+            // On again whatever happens in between, also when the screen that asked is closed.
+            withContext(NonCancellable) {
+                try { put(list.split(':').filter { ComponentName.unflattenFromString(it) != me }.joinToString(":")); delay(600) } finally { put(list) }
+            }
+        }
+
         /** Starts it. Null when it did, or else why not. Only on Wi-Fi: WhatsApp goes on to upload its backup to Google, gigabytes. */
         suspend fun start(context: Context): String? {
             if (instance == null) {
                 if (!allowed(context)) return OFF
                 // The app may only now have come up, and the phone connects the service a moment later.
-                withTimeoutOrNull(4000) { while (instance == null) delay(200) }
+                withTimeoutOrNull(3000) { while (instance == null) delay(200) }
+                if (instance == null) {
+                    runCatching { wake(context) }.onFailure { android.util.Log.w(TAG, "not woken: ${it.javaClass.simpleName}") }
+                    withTimeoutOrNull(5000) { while (instance == null) delay(200) }
+                }
             }
             val service = instance ?: return STOPPED
             val net = context.getSystemService(ConnectivityManager::class.java)

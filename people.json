@@ -1,5 +1,5 @@
 {
- "v": 3,
+ "v": 4,
  "models": [
   "gemini-3.5-flash-lite",
   "gemini-3.5-flash"
@@ -11,10 +11,11 @@
   "",
   "new_items: only what the new messages add and the notes do not already have. Take it that every message matters, the owner's own too, and that all of them go into notes: several that are about one thing make one note, with all of them in from. Leave out only a message that is nothing but a greeting, thanks or an \"ok\" that settles nothing, and what the last rules here say to leave out. Do not write a summary of the person or of the chat.",
   "type \"open\": something still to be done or answered: a promise, a request, a question left without an answer, a missing invoice or credit, a delivery to come. type \"agreed\": something settled: a price, terms, pay, a day off, a shift change, a decision. type \"info\": anything else that was told and is neither: an update, an explanation, something that was done, a fact worth knowing.",
-  "An order, or a list of products that are missing, ran out or should be bought or brought, is always \"open\", also when it is only a list with no request in words, and when nobody answered it yet. Write it as one note, with every product and amount in text; if the messages show who should order it, that is who.",
+  "An order, or a list of products that are missing, ran out or should be bought or brought, is always \"open\", also when it is only a list with no request in words, and when nobody answered it yet. Write it as one note: text is only a short title that says what the list is, up to 8 words, without the products, and every product goes in products, in the order it was written, none left out and none joined together. If the messages show who should order it, that is who.",
+  "products: for such a list, one entry for each product. group: the heading it was written under, \"\" when there is none. name: the product as it was written. amount: how much, with its unit, only when it was written, otherwise \"\". note: anything else said about that product (a size, a brand, for when), otherwise \"\". For every other note, products is an empty list.",
   "The same for anything that broke or is wrong, a complaint, and a request to do, send, pay or answer something. Go over every message before you answer, and when unsure whether something matters for work, write it: a note too many is better than one missed.",
   "Something asked and also finished inside the new messages is not \"open\".",
-  "text: one short sentence that stands on its own (a list of products may be longer), with the names, amounts and dates that were written. who: who has to do it (\"אני\" for the owner, otherwise the name), \"\" when not said or for \"agreed\" and \"info\". due: the day it is due as YYYY-MM-DD, only when a day was said, otherwise \"\"; work out \"מחר\" or \"יום ראשון\" from the date of the message. date: the day of the message, YYYY-MM-DD. quote: the few words it was taken from, copied exactly from one message, up to 120 characters, without \"[הקלטה]\", \"[תמונה]\" or \"נראה בה:\". from: the numbers of the messages it was taken from (the number after # at the start of each), only those needed to understand it, up to 6, a picture or a video that belongs to it too. from_voice: true when it was taken from a message that starts with \"[הקלטה]\".",
+  "text: one short sentence that stands on its own, up to 20 words, with the names, amounts and dates that were written. who: who has to do it (\"אני\" for the owner, otherwise the name), \"\" when not said or for \"agreed\" and \"info\". due: the day it is due as YYYY-MM-DD, only when a day was said, otherwise \"\"; work out \"מחר\" or \"יום ראשון\" from the date of the message. date: the day of the message, YYYY-MM-DD. quote: the few words it was taken from, copied exactly from one message, up to 120 characters, without \"[הקלטה]\", \"[תמונה]\" or \"נראה בה:\". from: the numbers of the messages it was taken from (the number after # at the start of each), only those needed to understand it, up to 6, a picture or a video that belongs to it too. from_voice: true when it was taken from a message that starts with \"[הקלטה]\".",
   "closed: the ids of open notes that the new messages show were done, answered or cancelled. Only when a message says so.",
   "Leave out: family and private life that has nothing to do with work, bank account, card and ID numbers, passwords. For an absence through illness write only that the person is absent and when, never the illness or any medical detail, and leave quote empty.",
   "Never invent. When unsure whether something was agreed, leave it as \"open\"."
@@ -34,9 +35,17 @@
       "date": { "type": "string" },
       "quote": { "type": "string" },
       "from": { "type": "array", "items": { "type": "integer" } },
-      "from_voice": { "type": "boolean" }
+      "from_voice": { "type": "boolean" },
+      "products": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": { "group": { "type": "string" }, "name": { "type": "string" }, "amount": { "type": "string" }, "note": { "type": "string" } },
+        "required": ["group", "name", "amount", "note"]
+       }
+      }
      },
-     "required": ["type", "text", "who", "due", "date", "quote", "from", "from_voice"]
+     "required": ["type", "text", "who", "due", "date", "quote", "from", "from_voice", "products"]
     }
    },
    "closed": { "type": "array", "items": { "type": "string" } }
