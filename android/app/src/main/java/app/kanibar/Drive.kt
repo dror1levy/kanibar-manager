@@ -140,6 +140,25 @@ class Drive(private val token: String) {
         create(JSONObject().put("name", "קריאה-$of.json").put("parents", JSONArray().put(folder)).put("mimeType", "application/json")
             .put("appProperties", JSONObject().put("app", APP).put("role", "wa-reading").put("of", of)), reading.toString().toRequestBody(json))
 
+    private fun byRole(role: String, fields: String) =
+        list("appProperties has { key='app' and value='$APP' } and appProperties has { key='role' and value='$role' } and trashed=false", "files($fields)")
+
+    /** The people picked on the site (people.js), or null when it never saved any. */
+    fun people(): JSONObject? = byRole("wa-people", "id,modifiedTime").maxByOrNull { it.optString("modifiedTime") }?.let { JSONObject(String(bytes(it.getString("id")))) }
+
+    /** Each person's summary: the person's id -> the file's. */
+    fun summaries(): Map<String, String> = byRole("wa-people-summary", "id,modifiedTime,appProperties").sortedBy { it.optString("modifiedTime") }
+        .mapNotNull { f -> props(f)["person"]?.let { it to f.getString("id") } }.toMap()
+
+    /** Writes a person's summary over [file], or into a new one; returns the file's id. */
+    fun saveSummary(file: String?, person: String, summary: JSONObject): String {
+        val body = summary.toString().toRequestBody(json)
+        if (file == null) return create(JSONObject().put("name", "סיכום-$person.json").put("parents", JSONArray().put(folder())).put("mimeType", "application/json")
+            .put("appProperties", JSONObject().put("app", APP).put("role", "wa-people-summary").put("person", person)), body)
+        run(Request.Builder().url(upload.newBuilder().addPathSegment(file).addQueryParameter("uploadType", "media").addQueryParameter("fields", "id").build()).patch(body))
+        return file
+    }
+
     private fun list(q: String, fields: String): List<JSONObject> {
         val out = ArrayList<JSONObject>()
         var page: String? = null

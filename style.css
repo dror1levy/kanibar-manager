@@ -758,3 +758,24 @@ table.staff td:last-child { white-space: nowrap; }
   .viewer button.mini, .viewer .quick label.switch { min-height: 44px; padding-inline: 14px; font-size: 14px; }
   .viewer-actions button, .viewer-actions a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
 }
+/* The people tab */
+.people-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.people-bar .sub-tabs { margin: 0; }
+.people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+button.person { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; text-align: start; }
+.person-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.person-now { white-space: pre-line; overflow-wrap: anywhere; }
+button.person .person-now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.pnotes { list-style: none; margin: 8px 0 0; padding: 0; }
+.pnotes li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.pnotes li:first-child { border-top: 0; }
+.pnotes li > div { flex: 1; min-width: 0; }
+.pnotes .link { font-weight: 600; padding-inline-start: 0; }
+.pn-tick { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 8px; border-width: 2px; color: var(--ok); font-weight: 700; }
+.pn-dot { flex: none; width: 28px; text-align: center; color: var(--muted); }
+.pn-late { color: var(--warn); font-weight: 600; }
+.pn-quote { font-size: 13px; color: var(--muted); border-inline-start: 3px solid var(--line); padding-inline-start: 8px; margin-top: 4px; }
+.people textarea, .person-form textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: var(--card); resize: vertical; }
+.person-form { max-width: 560px; }
+.person-form label { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; }
+@media (max-width: 640px) { .pn-tick, .pn-dot { width: 40px; } .pn-tick { height: 40px; } }

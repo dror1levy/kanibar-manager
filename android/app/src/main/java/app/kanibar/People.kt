@@ -1,0 +1,123 @@
+package app.kanibar
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * The people tab (owner, 2026-12-26): a summary of what mattered in the chat with each person picked on the site. The rules
+ * alone, with no Android in them; [PeopleWorker] runs them. The words of the chats go to Gemini and nowhere else: what is kept
+ * in Drive is the summary, with a short quote for each note.
+ */
+object People {
+    /** Someone picked on the site (people.js): [phones] as WhatsApp keeps them, [groups] by name, [done] the notes the owner ticked off. */
+    data class Person(val id: String, val name: String, val kind: String, val phones: Set<String>, val groups: Set<String>, val done: Set<String>)
+
+    /** A message of a chat with someone picked. [source]: [ofPhone] or [ofGroup]. [who]: the writer's name, [OWNER] for the owner. */
+    data class Message(val source: String, val at: Long, val who: String, val text: String, val voice: Boolean = false)
+
+    const val OWNER = "אני"
+    const val VOICE = "[הודעה קולית]"
+    /** How far back the first reading of a chat goes. */
+    const val FIRST_DAYS = 90
+    private const val CHUNK = 40_000
+    private const val LONGEST = 3_000
+
+    fun ofPhone(phone: String) = "p:$phone"
+    fun ofGroup(name: String) = "g:" + groupKey(name)
+    /** A group is found by its name, as typed on the site. */
+    fun groupKey(name: String) = name.replace(Regex("[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]"), "").trim().replace(Regex("\\s+"), " ").lowercase()
+    fun sources(p: Person): Set<String> = p.phones.map(::ofPhone).toSet() + p.groups.map(::ofGroup)
+
+    fun parse(list: JSONObject): List<Person> = list.getJSONArray("people").let { a ->
+        (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
+            Person(o.getString("id"), o.getString("name"), o.optString("kind"), strings(o, "phones"), strings(o, "groups").filter { groupKey(it).isNotEmpty() }.toSet(), strings(o, "done"))
+        }
+    }
+    private fun strings(o: JSONObject, k: String): Set<String> = o.optJSONArray(k)?.let { a -> (0 until a.length()).map(a::getString).toSet() }.orEmpty()
+
+    /** Up to when each chat was already read, as written in the person's summary. */
+    fun through(state: JSONObject?, source: String): Long = state?.optJSONObject("through")?.optLong(source) ?: 0L
+
+    /** The messages not read yet, the oldest first. */
+    fun unread(p: Person, state: JSONObject?, all: List<Message>): List<Message> {
+        val mine = sources(p)
+        return all.filter { it.source in mine && it.at > through(state, it.source) }.sortedBy { it.at }
+    }
+
+    /**
+     * Long numbers are taken out before anything is sent: bank accounts, cards, IDs, phones. A date and an amount stay.
+     * An invoice's number goes too; it is in the invoice.
+     */
+    fun scrub(text: String): String = LONG_NUMBER.replace(text) { m ->
+        if (m.value.count(Char::isDigit) >= 9 || Regex("\\d{6,}").containsMatchIn(m.value)) "[מספר]" else m.value
+    }
+    private val LONG_NUMBER = Regex("\\d(?:[ \\-]?\\d){5,}")
+
+    private fun line(m: Message, zone: ZoneId): String {
+        val t = Instant.ofEpochMilli(m.at).atZone(zone)
+        val said = if (m.voice) VOICE else scrub(m.text).replace(Regex("\\s*\\n\\s*"), " / ").take(LONGEST)
+        return "[%s %02d:%02d] %s: %s".format(java.util.Locale.ROOT, t.toLocalDate(), t.hour, t.minute, m.who, said)
+    }
+
+    /** The messages in portions one request can hold. */
+    fun portions(messages: List<Message>, zone: ZoneId = ZoneId.systemDefault()): List<List<Message>> {
+        val out = ArrayList<MutableList<Message>>()
+        var size = CHUNK
+        for (m in messages) {
+            val n = line(m, zone).length + 1
+            if (size + n > CHUNK) { out += ArrayList<Message>(); size = 0 }
+            out.last() += m; size += n
+        }
+        return out
+    }
+
+    /** What Gemini is asked, after the prompt of people.json. */
+    fun request(p: Person, state: JSONObject?, portion: List<Message>, zone: ZoneId = ZoneId.systemDefault()): String {
+        val items = items(state)
+        val open = JSONArray(items.filter { isOpen(it, p) }.map { JSONObject().put("id", it.getString("id")).put("text", it.getString("text")) })
+        val rest = JSONArray(items.filter { !isOpen(it, p) }.takeLast(60).map { it.getString("text") })
+        val notes = JSONObject().put("name", p.name).put("kind", p.kind).put("now", state?.optString("now").orEmpty()).put("open", open).put("agreed_or_done", rest)
+        return "\n\nThe notes so far:\n$notes\n\nThe new messages:\n" + portion.joinToString("\n") { line(it, zone) }
+    }
+
+    private fun items(state: JSONObject?): List<JSONObject> = state?.optJSONArray("items")?.let { a -> (0 until a.length()).map(a::getJSONObject) }.orEmpty()
+    private fun isOpen(i: JSONObject, p: Person) = i.optString("type") == "open" && !i.has("closed") && i.getString("id") !in p.done
+
+    /**
+     * The summary after a portion: what was there stays, the new notes are added and those that were settled are marked, so
+     * nothing is lost by a bad answer. A quote that is not in the messages is dropped, and the note marked `unsure`.
+     */
+    fun merge(p: Person, state: JSONObject?, answer: JSONObject, portion: List<Message>, now: Long): JSONObject {
+        val kept = items(state).map { JSONObject(it.toString()) }
+        val closed = answer.optJSONArray("closed")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
+        val last = portion.maxOf { it.at }
+        for (i in kept) if (i.getString("id") in closed && isOpen(i, p)) i.put("closed", last)
+        val known = kept.map { plain(it.getString("text")) }.toMutableSet()
+        val said = portion.map { plain(scrub(it.text)) }
+        val fresh = ArrayList<JSONObject>()
+        answer.optJSONArray("new_items")?.let { a ->
+            for (n in 0 until a.length()) {
+                val o = a.optJSONObject(n) ?: continue
+                val text = scrub(o.optString("text").trim()).take(300)
+                if (text.isEmpty() || !known.add(plain(text))) continue
+                val quote = scrub(o.optString("quote").trim()).take(160)
+                val found = plain(quote).let { q -> q.isNotEmpty() && said.any { q in it } }
+                fresh += JSONObject().put("id", now.toString(36) + "-" + n).put("type", if (o.optString("type") == "agreed") "agreed" else "open")
+                    .put("text", text).put("who", o.optString("who").trim().take(60)).put("due", day(o.optString("due"))).put("date", day(o.optString("date")))
+                    .put("quote", if (found) quote else "").apply { if (!found) put("unsure", true) }
+            }
+        }
+        val through = JSONObject(state?.optJSONObject("through")?.toString() ?: "{}")
+        for ((source, ms) in portion.groupBy { it.source }) through.put(source, maxOf(through.optLong(source), ms.maxOf { it.at }))
+        return JSONObject().put("v", 1).put("person", p.id).put("at", now).put("last", maxOf(state?.optLong("last") ?: 0L, last)).put("through", through)
+            .put("voice", (state?.optInt("voice") ?: 0) + portion.count { it.voice })
+            .put("now", scrub(answer.optString("now").trim()).take(600).ifEmpty { state?.optString("now").orEmpty() })
+            .put("items", JSONArray(kept + fresh))
+    }
+
+    private fun day(s: String): String = s.trim().takeIf { Regex("20\\d\\d-\\d\\d-\\d\\d").matches(it) }.orEmpty()
+    /** Text to compare by: letters and digits alone. */
+    private fun plain(s: String) = s.lowercase().filter(Char::isLetterOrDigit)
+}

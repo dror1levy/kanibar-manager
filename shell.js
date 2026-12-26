@@ -16,6 +16,7 @@ import { meatTab } from './meattab.js';
 import { goTab, navTabs, subTabs, syncState } from './nav.js';
 import { exportCsv, packageCard } from './package.js';
 import { viewer } from './panel.js';
+import { peopleTab } from './people.js';
 import { openSheet, phoneFilters, phoneSheet, phoneToast } from './phone.js';
 import { ensureInc, inPeriod, picked, shownReport } from './reports.js';
 import { scan } from './scan.js';
@@ -49,7 +50,7 @@ export function render() {
     ui.busy ? progress() : null,
     elsewhere(),
     !ui.token ? signInCard() : null,
-    ...(data.invoices.length ? [['list', 'check', 'skipped', 'deleted', 'suppliers', 'grid'].includes(ui.tab) ? subTabs(all) : null, ['suppliers', 'products', 'meat', 'settings'].includes(ui.tab) ? null : filters(all), ui.tab === 'list' && ui.pkg && shownReport() !== 'all' ? packageCard(all) : null, body(rows, all)] : [ui.token && !ui.busy ? h('div', { class: 'card center' }, h('p', {}, 'עדיין אין חשבוניות. לחץ "סרוק את המייל" כדי למצוא את כל החשבוניות במייל.')) : null]),
+    ...(data.invoices.length ? [['list', 'check', 'skipped', 'deleted', 'suppliers', 'grid'].includes(ui.tab) ? subTabs(all) : null, ['suppliers', 'products', 'meat', 'people', 'settings'].includes(ui.tab) ? null : filters(all), ui.tab === 'list' && ui.pkg && shownReport() !== 'all' ? packageCard(all) : null, body(rows, all)] : [ui.token && !ui.busy ? h('div', { class: 'card center' }, h('p', {}, 'עדיין אין חשבוניות. לחץ "סרוק את המייל" כדי למצוא את כל החשבוניות במייל.')) : null]),
     ui.psheet ? phoneSheet(all) : null,
     phone && ui.toast ? phoneToast() : null,
     ui.dialog ? dialog() : null,
@@ -174,5 +175,6 @@ function body(rows, all) {
   if (ui.tab === 'suppliers') return suppliers(all);
   if (ui.tab === 'products') return productsTab(all);
   if (ui.tab === 'meat') return meatTab(all);
+  if (ui.tab === 'people') return peopleTab();
   return table(rows.filter((i) => (i.counted || ui.showAll) && passFilters(i)));
 }

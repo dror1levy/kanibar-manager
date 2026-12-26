@@ -16,6 +16,7 @@ work is in the modules it loads, and the table in `README.md` says which file ho
 | ספקים | One supplier: purchases, deliveries, delivery notes and how they match the monthly invoice, every order, and its products |
 | מוצרים | Every supplier's products together, merged by the owner's names: a comparison of chosen products (quantity and price over time), then the products table. A click on a product shows it alone, in the same place |
 | בשר ועוף | A POS items report (דוח פריטים, xlsx) uploaded here, turned into kilos sold by the owner's grams per dish (`meat.js`), against the kilos bought in the same dates. See Meat below |
+| אנשים | A card for each person the owner adds (employee, supplier, partner, other): what is open and what was settled in their WhatsApp chat, and the owner's own notes. See People below |
 | לבדיקה | Settings (the business's names and ID numbers, supplier names, agreements) and the documents that need a decision |
 
 **The invoices tab on a phone** (640px and narrower, `onPhone`; styles under `body.ph`): a list instead of the table, grouped by
@@ -120,6 +121,24 @@ a site cannot do: reading WhatsApp's backup, every morning too. The reader was b
   after 7 days). Google needs `privacy.html` for that: keep the page live, and true when the data use changes.
 - **Between the two**: the app opens the site with `?app=1` (`&wa=1` after sending); the site's WhatsApp button
   opens `kanibar://whatsapp`.
+
+## People (אנשים)
+
+A summary of what mattered in the chat with each person picked (owner, 2026-12-26; also his choice, after being told that Google may
+use the content and people may read it: everyone's chats go to the free Gemini). `people.js` draws it, `peoplesync.js` moves the data,
+`People.kt` holds the phone's rules and `PeopleWorker` runs them.
+
+- **Who:** picked on the site, `data.people` by id: `name`, `kind`, `phones` (as WhatsApp keeps them), `groups` (by name), `supplier`
+  (its key), `notes`, `done` (note id -> time). The invoices' contacts are another list. The phone gets it as a file of its own
+  (`role=wa-people`), without the notes.
+- **On the phone:** off until the switch in the WhatsApp screen is turned on. Every morning, after the night's backup (or "run now"),
+  the new messages of those chats, the owner's too, go to Gemini with the notes so far; the first time, 90 days back. Voice messages
+  are only counted. Numbers of 6 digits and more are taken out before sending (`People.scrub`). The words of the chat are never saved.
+- **The summary:** a file for each person (`role=wa-people-summary`, `person`): `now`, `items` (`id, type` open/agreed, `text, who, due, date,
+  quote, unsure, closed`), `last`, `voice`, and `through`: up to when each chat was read. Gemini only adds notes and closes open ones, so
+  a bad answer cannot wipe what was there. A quote not found in the messages is dropped and the note marked `unsure`.
+- **The prompt** is `people.json`, fetched from the site (a copy is built into the app): raise its `v` with every change.
+- Nothing of this goes to the employees' app. Deleting a card moves its summary to Drive's bin.
 
 ## Reading
 
@@ -257,6 +276,7 @@ with its SHA-256 so the same file is never added twice.
 | `productAlias`, `productHidden` | The owner's product names, and lines that are not products |
 | `salesReports`, `dishRules`, `meatProducts` | The meat tab: the uploaded items reports (by `from_to_branch`, rows only), the owner's grams for dishes the rules do not know (by `dishKey`), and what each bought product counts as (by product id: `kind`, and `kgPer` for one sold by the unit) |
 | `bunProducts` | The bakery's products: what each counts as (`mini`/`large`/`ciabatta`/`none`) and `per`, buns in one unit |
+| `people` | The people tab: who was added, the owner's notes and what was ticked off (the summaries are files of their own) |
 | `scanned`, `noteSenders`, `seenFiles`, `lastScan` | What the scans already went through |
 
 To change data outside the page: fetch the state file from Drive, change it, upload it back

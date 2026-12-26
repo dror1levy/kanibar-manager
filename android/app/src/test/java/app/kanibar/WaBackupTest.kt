@@ -115,6 +115,17 @@ class WaBackupTest {
     }
 
     @Test
+    fun readsWhatWasWrittenInANightlyAddition() {
+        fun one(vararg message: ByteArray) = WaBackup.incrementMessages(record(msg(bytes(1, text(1, "972501234567@s.whatsapp.net")), bytes(2, msg(*message)), num(3, 1_797_400_000)))).single()
+        assertEquals("שורה\nשנייה", one(text(1, "שורה\nשנייה")).text)
+        assertEquals("עם קישור", one(bytes(6, text(1, "עם קישור"))).text)
+        assertEquals("כיתוב", one(bytes(3, msg(text(2, "image/jpeg"), text(3, "כיתוב")))).text)
+        assertEquals("נעלמת", one(bytes(40, bytes(1, text(1, "נעלמת")))).text)
+        val voice = one(bytes(8, msg(text(2, "audio/ogg; codecs=opus"))))
+        assertEquals(null, voice.text); assertEquals(true, voice.voice)
+    }
+
+    @Test
     fun aPersonsNumberFromTheJid() {
         assertEquals("972501234567", WaBackup.phoneOf("972501234567@s.whatsapp.net"))
         assertEquals("972501234567", WaBackup.phoneOf("972501234567:12@s.whatsapp.net"))

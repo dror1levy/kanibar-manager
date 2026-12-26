@@ -32,6 +32,24 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+/** The site's files and Gemini, over the network. Blocking: call off the main thread. */
+internal object Web {
+    private val http = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
+
+    fun get(url: String): String = http.newCall(Request.Builder().url(url).header("Cache-Control", "no-cache").build()).execute().use { r ->
+        if (!r.isSuccessful) throw IOException("${r.code}")
+        r.body!!.string()
+    }
+
+    fun gemini(key: String, model: String, body: String): Gemini.Reply = try {
+        http.newCall(Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+            .header("x-goog-api-key", key).post(body.toRequestBody("application/json".toMediaType())).build())
+            .execute().use { Gemini.Reply(it.code, it.body?.string().orEmpty()) }
+    } catch (e: IOException) {
+        Gemini.Reply(0, e.javaClass.simpleName)
+    }
+}
+
 /**
  * Reads the files waiting in Drive's inbox with Gemini, with the site closed: one at a time, slowly (the free tier), and
  * leaves each finished reading in Drive beside its file. The site adds them the next time it is open (app.js takeInbox).
@@ -73,7 +91,7 @@ class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val long = runCatching { setForeground(progress(0)) }.isSuccess
         val until = SystemClock.elapsedRealtime() + if (long) LONG_RUN else SHORT_RUN
         val ask = loadAsk()
-        val gemini = Gemini(ask, { model, body -> post(key, model, body) }) { delay(it) }
+        val gemini = Gemini(ask, { model, body -> Web.gemini(key, model, body) }) { delay(it) }
         val passed = HashSet<String>()
         while (true) {
             val f = files.firstOrNull { it.id !in passed && Inbox.open(it.props, me, System.currentTimeMillis()) } ?: return finish(null)
@@ -139,22 +157,10 @@ class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     /** The site's own files, so a change of the prompt needs no new app; without them, the copies built into the app. */
     private fun loadAsk(): Ask {
         val site = ctx.getString(R.string.site_url).substringBefore('?')
-        val live = runCatching { Ask.parse(get(site + "reading.json"), get(site + "cloud/prompt.json")) }.getOrNull()
+        val live = runCatching { Ask.parse(Web.get(site + "reading.json"), Web.get(site + "cloud/prompt.json")) }.getOrNull()
         return live ?: Ask.parse(asset("reading.json"), asset("prompt.json"))
     }
     private fun asset(name: String) = ctx.assets.open(name).use { it.readBytes().decodeToString() }
-    private fun get(url: String) = http.newCall(Request.Builder().url(url).header("Cache-Control", "no-cache").build()).execute().use { r ->
-        if (!r.isSuccessful) throw IOException("${r.code}")
-        r.body!!.string()
-    }
-
-    private fun post(key: String, model: String, body: String): Gemini.Reply = try {
-        http.newCall(Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
-            .header("x-goog-api-key", key).post(body.toRequestBody("application/json".toMediaType())).build())
-            .execute().use { Gemini.Reply(it.code, it.body?.string().orEmpty()) }
-    } catch (e: IOException) {
-        Gemini.Reply(0, e.javaClass.simpleName)
-    }
 
     // --- notifications ---
 
@@ -190,7 +196,6 @@ class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         /** No new file after this long: one file may take minutes when Google asks to slow down. */
         private const val SHORT_RUN = 4 * 60_000L
         private const val LONG_RUN = 3 * 3600_000L
-        private val http = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
 
         /** Reads what waits, after a run already going. Nothing without a key. */
         fun start(context: Context) {

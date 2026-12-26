@@ -375,6 +375,18 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: (sent: Boolean) -> Unit) 
                     }
                 }
             }
+            item {
+                val people = remember { PeopleSettings(context.applicationContext) }
+                var on by remember { mutableStateOf(people.on) }
+                Section(stringResource(R.string.people_title), trailing = {
+                    Switch(checked = on, enabled = on || (hasKey && reads), onCheckedChange = { on = it; people.on = it; WhatsAppDailyWorker.schedule(context); PeopleWorker.start(context.applicationContext) })
+                }) {
+                    Hint(stringResource(R.string.people_hint))
+                    if (!hasKey || !reads) Hint(stringResource(R.string.people_need_key))
+                    people.status()?.let { s -> Hint(stringResource(R.string.people_last, timeText(s.at), listOfNotNull(stringResource(R.string.people_done, s.people), s.error).joinToString(" · "))) }
+                    if (on) TextButton(onClick = { PeopleWorker.start(context.applicationContext) }) { Text(stringResource(R.string.wa_auto_run_now)) }
+                }
+            }
             item { Contacts(contacts) { contacts = it; wa.contacts = it } }
             item { Groups(groups, canAdd = canRead && hasKey && busy == null, onAdd = ::openGroups) { groups = it; wa.groups = it } }
             item {

@@ -38,6 +38,7 @@ class WhatsAppDailyWorker(context: Context, params: WorkerParameters) : Coroutin
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         val wa = WhatsAppBackup(ctx)
+        PeopleWorker.start(ctx) // the people tab's summaries, from the same backup (a run of its own)
         if (!wa.auto || !wa.ready) return@withContext Result.success()
         try {
             val summary = wa.read()
@@ -95,7 +96,7 @@ class WhatsAppDailyWorker(context: Context, params: WorkerParameters) : Coroutin
         /** Keeps the morning run scheduled while it is on (the time already set stays), or cancels it. */
         fun schedule(context: Context) {
             val wm = WorkManager.getInstance(context)
-            if (!WhatsAppBackup(context).auto) { wm.cancelUniqueWork(UNIQUE_NAME); return }
+            if (!WhatsAppBackup(context).auto && !PeopleSettings(context).on) { wm.cancelUniqueWork(UNIQUE_NAME); return }
             val now = LocalDateTime.now()
             var next = now.toLocalDate().atTime(HOUR, 0)
             if (!next.isAfter(now)) next = next.plusDays(1)

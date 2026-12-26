@@ -11,8 +11,8 @@ android {
         applicationId = "app.kanibar"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.9"
     }
 
     buildTypes {
@@ -30,7 +30,7 @@ android {
 
 // The prompt and the answer's shape, from the site's own files (Gemini.kt; used when the site's cannot be fetched).
 val readingAssets = tasks.register<Sync>("readingAssets") {
-    from(rootDir.resolve("../reading.json"), rootDir.resolve("../cloud/prompt.json"))
+    from(rootDir.resolve("../reading.json"), rootDir.resolve("../cloud/prompt.json"), rootDir.resolve("../people.json"))
     into(layout.buildDirectory.dir("readingAssets"))
 }
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("readingAssets").get().asFile)

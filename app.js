@@ -13,6 +13,7 @@ import { CONFIG } from './config.js';
 import { AUTH, SCOPES } from './const.js';
 import { takeInbox, takeShared, waitingImport } from './importer.js';
 import { closeViewer } from './panel.js';
+import { sendPeople } from './peoplesync.js';
 import { staffProductList } from './settings.js';
 import { render as drawPage } from './shell.js';
 import { syncProducts } from './staffadmin.js';
@@ -34,6 +35,8 @@ async function afterSignIn() {
   takeShared().then(() => { const asked = !!ui.askInbox; ui.askInbox = false; return takeInbox(asked); }).catch((e) => note(e.message));
   // The employees' app gets the products when they changed (quietly: it is tried again on the next sign-in).
   syncProducts(ui.token, staffProductList()).catch((e) => console.warn('staff products', e));
+  // The phone gets the list of people the same way (what was ticked off on another device too).
+  sendPeople().catch((e) => console.warn('people', e));
 }
 
 // From here on a redraw anywhere draws this page, and a sign-in anywhere runs the above.
