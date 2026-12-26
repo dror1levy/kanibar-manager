@@ -80,7 +80,7 @@ export async function loadSummaries() {
 /** Called whenever the tab is drawn: reads when it was not read lately, never with a sign-in that ran out. */
 export function freshSummaries() {
   if (!ui.token || ui.stale || !tokenFresh() || ui.people?.loading || Date.now() - (ui.people?.at ?? 0) < AGAIN) return;
-  loadSummaries().then(() => { if (ui.tab === 'people') render(); });
+  loadSummaries().then(() => { if (ui.tab === 'people' && !ui.dragging) render(); });
 }
 /** How the phone's last run went, into ui.waRun: {state: backup/running/retry/done, at, backup, done, of, updated, error, press: how the button's backup went}. */
 async function loadRun() {
@@ -104,7 +104,7 @@ export async function watchRun() {
       if (document.hidden || !ui.token || ui.stale || !tokenFresh()) continue;
       await loadSummaries();
       // Not under the owner's fingers: a form or a note being written stays as it is.
-      if (ui.tab === 'people' && !ui.personForm && !document.activeElement?.matches('input, textarea')) render();
+      if (ui.tab === 'people' && !ui.personForm && !ui.dragging && !document.activeElement?.matches('input, textarea')) render();
     }
   } finally { watching = false; }
 }

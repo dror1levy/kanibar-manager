@@ -1,6 +1,6 @@
 // The ways people write a list of products, with invented products: deno test --allow-read tests/
 // A way of writing that came out wrong on real data joins here, its shape kept and its words replaced.
-import { orderOf, orderText, readLines, readSentence } from '../orders.js';
+import { orderOf, orderText, placeOf, readLines, readSentence } from '../orders.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 /** heading -> how many products are under it */
@@ -51,4 +51,15 @@ Deno.test("Gemini's list is checked against the message", () => {
 Deno.test('a product written twice is ticked by itself, and the words to send', () => {
   const o = orderOf({ type: 'open', text: 'להזמין חסה, לימון 2, חסה', from: [] });
   same([o.groups[0].rows.map((r) => r.key), orderText(o, (r) => r.key !== 'חסה')], [['חסה', 'לימון', 'חסה#2'], 'לימון 2\nחסה']);
+});
+Deno.test('where a product goes: where it was put, then by its name, then by its heading', () => {
+  const places = [{ id: 'a', name: 'המאפייה', sells: "לחמניות/ג'בטות" }, { id: 'b', name: 'הקצב', sells: 'מוצרי בשר' }, { id: 'c', name: 'המכולת', sells: 'רטבים/שמן/גבינות' }, { id: 'd', name: 'ירקות', sells: '' }];
+  const at = (name, heading = '', kept = {}) => placeOf(name, heading, places, kept, name);
+  same(['לחמנייה קטנה', "ג'בטה", 'בשר טחון', 'רוטב שום', 'שמן זית', 'גבינת גאודה', 'גבינה צהובה'].map((x) => at(x)), ['a', 'a', 'b', 'c', 'c', 'c', 'c']);
+  same(['שמנת לבישול', 'מפיות', 'סודה'].map((x) => at(x)), [null, null, null]);
+  same([at('חסה', 'ירקות'), at('חסה', 'ירקות', { חסה: 'b' }), at('בשר טחון', '', { 'בשר טחון': '' }), at('חסה', 'ירקות', { חסה: 'נמחק' })], ['d', 'b', null, 'd']);
+});
+Deno.test('an amount said in another message is taken from the note', () => {
+  const o = orderOf({ type: 'open', text: 'להזמין קמח 2, שמן קרטון, אורז 3, סודה', from: [{ text: 'קמח 2\nשמן\nאורז 3\nסודה' }, { text: 'שמן קרטון' }] });
+  same(o.groups[0].rows.map((r) => r.amount), ['2', 'קרטון', '3', '']);
 });

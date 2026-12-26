@@ -3,7 +3,8 @@
 
 import { fmtDate, h, uid } from './dom.js';
 import { inAndroidApp, WA_NOW, WA_SCREEN } from './importer.js';
-import { orderOf, orderText } from './orders.js';
+import { freshOrder, orderBoard } from './orderpage.js';
+import { orderOf } from './orders.js';
 import { byDue, chatFile, dropSummary, freshSummaries, loadGroups, loadSummaries, notesOf, running, sendPeople, sideOf, waiting, waPhone, watchRun } from './peoplesync.js';
 import { data, note, render, ui } from './state.js';
 import { save } from './store.js';
@@ -141,15 +142,15 @@ const progress = (n, of) => h('span', { class: 'po-bar' }, h('span', { style: `w
 /** An order among the notes: what it is, and how much of it was ordered. */
 function orderCard(id, p, i) {
   const o = orderOf(i), n = ticked(p, i);
-  return h('button', { class: 'po-card' + (n === o.count ? ' done' : ''), onclick: () => { ui.person = id; ui.personOrder = i.id; ui.orderSend = null; ui.orderLeft = false; render(); scrollTo(0, 0); } },
+  return h('button', { class: 'po-card' + (n === o.count ? ' done' : ''), onclick: () => { ui.person = id; ui.personOrder = i.id; freshOrder(); render(); scrollTo(0, 0); } },
     h('span', { class: 'po-top' }, h('b', {}, o.title), h('b', {}, `${n}/${o.count}`)),
     h('span', {}, `${sender(p, i)}. ` + (n === o.count ? 'הכול סומן' : `נשארו ${o.count - n} מוצרים`)), progress(n, o.count));
 }
 
-/** An order on a page of its own: its groups, a tick for each product, and sending what is left to a supplier. */
+/** An order on a page of its own (orderpage.js): what surrounds the products, and ticking them. */
 function orderPage(id, p, i) {
-  const o = orderOf(i), done = !!p.done?.[i.id], closed = done || !!i.closed, t = p.ticks?.[i.id] ?? {}, on = (r) => closed || !!t[r.key];
-  const n = ticked(p, i), left = o.count - n, src = (ui.pnOpen ??= new Set()), send = ui.orderSend;
+  const o = orderOf(i), done = !!p.done?.[i.id], closed = done || !!i.closed, t = p.ticks?.[i.id] ?? {};
+  const n = ticked(p, i), left = o.count - n, src = (ui.pnOpen ??= new Set());
   // Open from the start when the division is a guess, to compare with.
   const shown = src.has(i.id) !== o.doubt;
   const mark = (rows, yes) => { if (i.closed) return; ui.orderSaid = null; change(id, (now) => {
@@ -160,49 +161,15 @@ function orderPage(id, p, i) {
     now.done = { ...now.done };
     if (all.every((r) => was[r.key])) now.done[i.id] ??= Date.now(); else delete now.done[i.id];
   }); };
-  const row = (r) => h('button', { class: 'po-row' + (on(r) ? ' on' : ''), role: 'checkbox', 'aria-checked': String(on(r)), disabled: !!i.closed, onclick: () => mark([r], !on(r)) },
-    h('span', { class: 'po-check' }, on(r) ? '✓' : ''), h('span', { class: 'po-name' }, h('span', {}, r.name), r.note ? h('small', {}, r.note) : null), r.amount ? h('b', {}, h('bdi', {}, r.amount)) : null);
-  const groups = o.groups.map((g) => ({ g, rows: g.rows.filter((r) => !ui.orderLeft || !on(r)) })).filter((x) => x.rows.length);
-  return h('div', { class: 'people po' },
-    h('div', { class: 'po-head' },
+  return orderBoard({ o, mark, on: (r) => closed || !!t[r.key], closed: !!i.closed,
+    head: h('div', { class: 'po-head' },
       h('div', { class: 'po-line' }, h('button', { class: 'po-back', 'aria-label': 'חזרה', onclick: () => history.back() }, '→'),
         h('div', {}, h('h2', {}, o.title), h('div', {}, sender(p, i))), h('b', { class: 'po-count' }, `${n}/${o.count}`)), progress(n, o.count)),
-    h('div', { class: 'po-tools' },
-      n && left ? h('button', { class: ui.orderLeft ? 'on' : '', 'aria-pressed': String(!!ui.orderLeft), onclick: () => { ui.orderLeft = !ui.orderLeft; render(); } }, 'רק מה שנשאר') : null,
-      h('button', { class: 'link', 'aria-expanded': String(shown), onclick: () => { if (src.has(i.id)) src.delete(i.id); else src.add(i.id); render(); } }, 'ההודעה המקורית'),
-      i.closed ? h('span', { class: 'muted small' }, 'נסגר לפי הצ\'אט') : left ? h('button', { class: 'link', onclick: () => change(id, (now) => { now.done = { ...now.done, [i.id]: Date.now() }; }) }, 'סגירת הרשימה') : null),
-    o.doubt ? h('p', { class: 'po-doubt' }, 'החלוקה למוצרים ולקבוצות היא ניחוש. כדאי להשוות להודעה המקורית לפני ששולחים.') : null,
-    shown ? h('div', { class: 'card' }, details(id, p, i, sideOf(p, i), closed)) : null,
-    groups.map(({ g, rows }) => {
-      const all = g.rows.every(on);
-      return h('section', {},
-        h('div', { class: 'po-group' }, h('h3', {}, g.name || (o.groups.length > 1 ? 'שונות' : 'מוצרים'), ' ', h('span', {}, `${g.rows.filter(on).length} מתוך ${g.rows.length}`)),
-          i.closed ? null : h('button', { class: 'link', onclick: () => mark(g.rows, !all) }, all ? 'ביטול הסימון' : 'סימון הכול')),
-        h('div', { class: 'po-rows' }, rows.map(row)));
-    }),
-    left ? h('div', { class: 'po-foot' }, send ? sendPanel(o, on, mark) : null, ui.orderSaid ? h('div', { class: 'po-said', role: 'status' }, ui.orderSaid) : null,
-      send ? null : h('div', { class: 'po-acts' },
-        h('button', { class: 'primary', onclick: () => { ui.orderSaid = null; ui.orderSend = { off: [], sent: null }; render(); } }, `שליחה לספק (${left})`),
-        h('button', { onclick: async () => {
-          try { await navigator.clipboard.writeText(orderText(o, (r) => !on(r))); ui.orderSaid = `הועתקו ${left} המוצרים שנשארו.`; } catch { ui.orderSaid = 'ההעתקה לא הצליחה.'; }
-          render();
-        } }, 'העתקה'))) : h('p', { class: 'po-said center', role: 'status' }, 'הכול סומן. הרשימה נמצאת עכשיו ב"טופל" בדף של ', p.name, '.'));
-}
-/** To whom, and which groups. WhatsApp opens with the words ready and the owner sends; then what was sent can be ticked at once. */
-function sendPanel(o, on, mark) {
-  const s = ui.orderSend, name = (g) => g.name || 'שונות', open = o.groups.filter((g) => g.rows.some((r) => !on(r)));
-  const close = () => { ui.orderSend = null; render(); };
-  if (s.sent) return h('div', { class: 'po-send' }, h('b', {}, `לסמן את ${s.sent.length} המוצרים ששלחת?`),
-    h('div', { class: 'po-acts' }, h('button', { class: 'primary', onclick: () => { ui.orderSend = null; mark(s.sent, true); } }, 'סימון'), h('button', { onclick: close }, 'לא עכשיו')));
-  const rows = open.filter((g) => !s.off.includes(g.name)).flatMap((g) => g.rows.filter((r) => !on(r)));
-  const words = 'היי, אשמח להזמין:\n\n' + orderText(o, (r, g) => !on(r) && !s.off.includes(g.name)), text = encodeURIComponent(words);
-  const to = (label, phone) => h('a', { class: 'po-to' + (rows.length ? '' : ' off'), href: rows.length ? `https://wa.me/${phone}?text=${text}` : null, target: '_blank', rel: 'noopener', onclick: () => { if (rows.length) setTimeout(() => { s.sent = rows; render(); }, 400); } }, label);
-  const sups = Object.values(data.people ?? {}).filter((x) => x.kind === 'supplier' && x.phones?.length).sort((a, b) => a.name.localeCompare(b.name, 'he'));
-  return h('div', { class: 'po-send' },
-    h('div', { class: 'po-line' }, h('b', {}, `שליחת ${rows.length} מוצרים בוואטסאפ`), h('button', { class: 'link', onclick: close }, 'ביטול')),
-    open.length > 1 ? h('div', { class: 'po-pick' }, open.map((g) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !s.off.includes(g.name), onchange: (e) => { s.off = e.target.checked ? s.off.filter((x) => x !== g.name) : [...s.off, g.name]; render(); } }), name(g)))) : null,
-    rows.length ? h('div', { class: 'po-words', tabindex: '0', 'aria-label': 'ההודעה שתישלח' }, words) : null,
-    h('div', { class: 'po-whom' }, sups.map((x) => to(x.name, x.phones[0])), to(sups.length ? 'מישהו אחר' : 'בחירת איש קשר בוואטסאפ', '')));
+    tools: [h('button', { class: 'link', 'aria-expanded': String(shown), onclick: () => { if (src.has(i.id)) src.delete(i.id); else src.add(i.id); render(); } }, 'ההודעה המקורית'),
+      i.closed ? h('span', { class: 'muted small' }, 'נסגר לפי הצ\'אט') : left ? h('button', { class: 'link', onclick: () => change(id, (now) => { now.done = { ...now.done, [i.id]: Date.now() }; }) }, 'סגירת הרשימה') : null],
+    below: [o.doubt ? h('p', { class: 'po-doubt' }, 'החלוקה למוצרים ולקבוצות היא ניחוש. כדאי להשוות להודעה המקורית לפני ששולחים.') : null,
+      shown ? h('div', { class: 'card' }, details(id, p, i, sideOf(p, i), closed)) : null],
+    gone: h('p', { class: 'po-said center', role: 'status' }, 'הכול סומן. הרשימה נמצאת עכשיו ב"טופל" בדף של ', p.name, '.') });
 }
 
 /** A message as it was written. */
