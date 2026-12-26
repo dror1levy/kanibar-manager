@@ -10,10 +10,16 @@
     <string name="wa_access_button">פתח הגדרות גישה</string>
     <string name="wa_key_title">מפתח הגיבוי</string>
     <string name="wa_key_hint">מפתח ההצפנה בן 64 הספרות של הגיבוי בווטסאפ. הוא נשמר רק בטלפון, נעול, ולא נשלח לשום מקום.</string>
+    <string name="wa_key_take">קח את המפתח מ-Puff and Go</string>
+    <string name="wa_key_or">או להקליד אותו:</string>
+    <string name="wa_key_taken">✓ המפתח התקבל מ-Puff and Go</string>
+    <string name="wa_key_none_there">ב-Puff and Go לא שמור מפתח</string>
+    <string name="wa_key_not_taken">המפתח לא הועבר</string>
+    <string name="wa_key_old_app">צריך לעדכן את Puff and Go כדי להעביר ממנה את המפתח</string>
     <string name="wa_key_label">64 ספרות</string>
     <string name="wa_key_count">%1$d מתוך 64</string>
     <string name="wa_key_save">שמור</string>
-    <string name="wa_wrong_key">המפתח לא מתאים לגיבוי הזה. אפשר למחוק אותו למטה ולהקליד שוב.</string>
+    <string name="wa_wrong_key">המפתח לא מתאים לגיבוי הזה. צריך להזין את המפתח הנכון.</string>
     <string name="wa_no_backup">אין עדיין גיבוי מוצפן בטלפון (בווטסאפ: הגדרות ← צ\'אטים ← גיבוי צ\'אטים)</string>
     <string name="wa_drive_title">התחברות ל-Drive</string>
     <string name="wa_drive_hint">הקבצים נשמרים ב-Drive של %1$s, ומשם קניבר קורא אותם.</string>

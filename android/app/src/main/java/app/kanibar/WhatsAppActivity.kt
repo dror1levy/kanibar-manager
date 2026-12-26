@@ -1,6 +1,8 @@
 package app.kanibar
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -122,6 +124,8 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
     val scope = rememberCoroutineScope()
     var canRead by remember { mutableStateOf(wa.canRead) }
     var hasKey by remember { mutableStateOf(wa.hasKey) }
+    /** The key kept does not open the backup: the card to give another is shown again. */
+    var wrongKey by remember { mutableStateOf(false) }
     /** Null until it is known. */
     var signedIn by remember { mutableStateOf<Boolean?>(null) }
     var contacts by remember { mutableStateOf(wa.contacts) }
@@ -168,6 +172,16 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
     }
     LaunchedEffect(Unit) { signedIn = runCatching { DriveAuth.silentToken(context) != null }.getOrDefault(false) }
 
+    // --- the key from the owner's other app ---
+    val takeKey = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val key = r.data?.getStringExtra(TakeKey.EXTRA_KEY)
+        when {
+            r.resultCode == Activity.RESULT_OK && key != null && wa.saveKey(key) -> { hasKey = true; wrongKey = false; error = null; said = context.getString(R.string.wa_key_taken) }
+            r.resultCode == TakeKey.RESULT_NO_KEY -> error = context.getString(R.string.wa_key_none_there)
+            else -> error = context.getString(R.string.wa_key_not_taken)
+        }
+    }
+
     // --- reading and sending ---
     val fullText = stringResource(R.string.wa_reading_full)
     val addText = stringResource(R.string.wa_reading_add)
@@ -187,7 +201,7 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
                     0 -> context.getString(R.string.wa_result_no_new)
                     else -> context.getString(R.string.wa_result_new, fresh)
                 }
-            }.onFailure { error = WhatsAppDailyWorker.errorText(context, it) }
+            }.onFailure { wrongKey = it is WaBackup.WrongKey; error = WhatsAppDailyWorker.errorText(context, it) }
         }
     }
     fun openGroups() {
@@ -196,7 +210,7 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
         scope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { wa.listGroups() } }
             busy = null
-            r.onSuccess { groupList = it }.onFailure { error = WhatsAppDailyWorker.errorText(context, it) }
+            r.onSuccess { groupList = it }.onFailure { wrongKey = it is WaBackup.WrongKey; error = WhatsAppDailyWorker.errorText(context, it) }
         }
     }
     fun send(take: List<WhatsAppBackup.WaFile>, skip: List<String>) {
@@ -262,14 +276,21 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
                     Button(onClick = ::signIn, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.wa_drive_button)) }
                 }
             }
-            if (!hasKey) item {
+            if (!hasKey || wrongKey) item {
                 Section(stringResource(R.string.wa_key_title)) {
                     Hint(stringResource(R.string.wa_key_hint))
+                    if (TakeKey.possible(context)) {
+                        Button(onClick = {
+                            error = null; said = null
+                            try { takeKey.launch(TakeKey.intent()) } catch (e: ActivityNotFoundException) { error = context.getString(R.string.wa_key_old_app) }
+                        }, enabled = busy == null, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.wa_key_take)) }
+                        Hint(stringResource(R.string.wa_key_or))
+                    }
                     var text by remember { mutableStateOf("") }
                     OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.wa_key_label)) },
                         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
                         supportingText = { Text(stringResource(R.string.wa_key_count, text.count { it.isLetterOrDigit() })) })
-                    Button(onClick = { if (wa.saveKey(text)) { text = ""; hasKey = true } }, enabled = WaBackup.parseKey(text) != null, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.wa_key_save)) }
+                    Button(onClick = { if (wa.saveKey(text)) { text = ""; hasKey = true; wrongKey = false; error = null } }, enabled = WaBackup.parseKey(text) != null, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.wa_key_save)) }
                 }
             }
 
@@ -349,7 +370,7 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
                         Hint(stringResource(R.string.wa_auto_last, timeText(a.at), what))
                     }
                     if (auto && ready) TextButton(onClick = { WhatsAppDailyWorker.runNow(context) }) { Text(stringResource(R.string.wa_auto_run_now)) }
-                    if (hasKey) TextButton(onClick = { wa.forget(); hasKey = false; summary = null }) { Text(stringResource(R.string.wa_forget), color = MaterialTheme.colorScheme.error) }
+                    if (hasKey) TextButton(onClick = { wa.forget(); hasKey = false; wrongKey = false; summary = null }) { Text(stringResource(R.string.wa_forget), color = MaterialTheme.colorScheme.error) }
                 }
             }
             item { Box(Modifier.size(24.dp)) }

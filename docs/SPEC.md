@@ -81,6 +81,8 @@ a site cannot do: reading WhatsApp's backup, every morning too. The reader was b
   decrypted with the owner's 64-digit key (kept only in the phone, sealed by its keystore). Only PDFs and
   pictures sent by the contacts picked, to the owner or in groups; the owner's own messages are not read. The
   decrypted database is deleted right after.
+- **The key** is typed in, or taken from the owner's other app on the phone, Puff and Go (`TakeKey`; there
+  `GiveWaKeyActivity`): both check that the other is signed with the same key, and that app asks the owner first.
 - **Groups** (owner, 2026-12-26: a partner puts purchase invoices in a shared group): chosen from the list in the
   backup's full copy (`listGroups`). From a chosen group every PDF and picture is read, whoever sent it, the owner
   too. A switch on each group also sends its pictures by themselves, only those that came after it was turned on
