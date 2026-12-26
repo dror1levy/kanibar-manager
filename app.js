@@ -1215,6 +1215,7 @@ function viewer() {
     stored.recheck ? h('div', { class: 'banner' }, h('div', {}, h('b', {}, 'הוחזרה לבדיקה'), stored.recheckWhy ? ': ' + stored.recheckWhy : '', '. לא נספרת עד שתסמן שטופלה.'),
       h('button', { class: 'primary', onclick: recheck }, 'טופל, לספור')) : null,
     checkCard,
+    narrow.matches && v.url ? h('button', { class: 'ph-file', onclick: toggle }, 'הצג את המסמך') : null,
     grid,
     cur.description || cur.notes ? h('div', { class: 'vi-note' }, [cur.description, cur.notes].filter(Boolean).join(' · ')) : null,
     cur.docType === 'credit_note' ? creditLinkLine(cur, stored) : null,
@@ -1263,6 +1264,7 @@ function viewer() {
         v.final ? null : h('button', { onclick: () => openFile(v.inv) }, 'נסה להוריד שוב'),
         v.inv.link ? h('a', { class: 'link', href: v.inv.link, target: '_blank', rel: 'noopener' }, 'פתח את הקישור מהמייל') : null,
         v.inv.emailId ? h('a', { class: 'link', href: emailUrl(v.inv), target: '_blank' }, 'פתח את המייל') : null)
+      : narrow.matches && !v.big ? null
       : image ? imageStage(v, stored, toggle)
       : pdfFrame(v.url));
 }
@@ -1375,8 +1377,9 @@ function goToInvoice(id) {
   if (!target.counted) { ui.showAll = true; note(`החשבונית המקורית לא נספרת בדוח (${labels(target)[0][0]}). הדלקתי "הצג גם מה שלא נספר" כדי שתראה אותה ב"כל החשבוניות".`, 'ok'); }
   Object.assign(ui, { tab: 'list', f: {}, rep: reportOf(target) ?? 'all', search: '', hiddenSuppliers: [] });
   ui.lastOpen = { id, at: Date.now() };
+  ui.popen = { ...ui.popen, ['list' + target.key]: true }; // on the phone, by supplier: its group is open
   render();
-  document.querySelector(`tr[data-id="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  document.querySelector(`[data-file][data-id="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   setTimeout(render, FADE + 100);
 }
 /** The marking of a row: 'active' while its file is open, 'fade' (with the time already gone) right after. */
@@ -1631,6 +1634,11 @@ function render() {
   const keep = act?.id && root.contains(act) ? { id: act.id, ...caretOf(act) } : null;
   const tops = keep ? [...root.querySelectorAll(SCROLLERS)].map((el) => el.scrollTop) : null;
   const pageY = window.scrollY;
+  const phone = onPhone();
+  if (!phone) ui.psheet = null;
+  const sheetWas = root.querySelector('.ph-sheet-body'), sheetY = sheetWas?.scrollTop;
+  document.body.classList.toggle('ph', phone);
+  document.body.classList.toggle('ph-locked', !!ui.psheet);
   root.replaceChildren(...[
     header(all),
     ui.message ? h('div', { class: `msg ${ui.message.kind}` }, h('span', { class: 'msg-text' }, ui.message.text),
@@ -1639,10 +1647,15 @@ function render() {
     elsewhere(),
     !ui.token ? signInCard() : null,
     ...(data.invoices.length ? [['list', 'check', 'skipped', 'deleted', 'suppliers', 'grid'].includes(ui.tab) ? subTabs(all) : null, ['suppliers', 'products', 'meat', 'settings'].includes(ui.tab) ? null : filters(all), ui.tab === 'list' && ui.pkg && shownReport() !== 'all' ? packageCard(all) : null, body(rows, all)] : [ui.token && !ui.busy ? h('div', { class: 'card center' }, h('p', {}, 'עדיין אין חשבוניות. לחץ "סרוק את המייל" כדי למצוא את כל החשבוניות במייל.')) : null]),
+    ui.psheet ? phoneSheet(all) : null,
+    phone && ui.toast ? phoneToast() : null,
     ui.dialog ? dialog() : null,
     ui.viewer ? viewer() : null,
     ui.compare ? compareView() : null,
   ].filter(Boolean));
+  // A tick in the filters' sheet keeps its place.
+  const sheet = root.querySelector('.ph-sheet-body');
+  if (sheetY && sheet?.dataset.sheet === sheetWas.dataset.sheet) sheet.scrollTop = sheetY;
   document.body.classList.toggle('viewing', !!ui.viewer);
   document.body.classList.toggle('viewing-big', !!ui.viewer?.big);
   if (keep) {
@@ -1656,19 +1669,20 @@ function render() {
 }
 
 // The phone's (and the browser's) back button: every screen shown is an entry of the browser's history, and so is each
-// thing opened over it (the file panel, the panel enlarged, the comparison, a form). Back closes what is open on top,
+// thing opened over it (the file panel, the panel enlarged, the comparison, a form, a sheet on the phone). Back closes what is open on top,
 // and then goes to the screen before, with its filters and scroll. An entry's state: `d` its index, `place` the
 // screen, `keep` what goes along with it, `y` its scroll, `layers` how many things were open over it, and `under[n]`
 // the index of the last entry before it with n of them or fewer, where closing by a button returns to.
 const PLACE = ['tab', 'platform', 'ptab', 'supplier', 'supProduct', 'meatReport'];
 const PLACE_KEEP = ['f', 'search', 'showAll', 'hiddenSuppliers', 'supPick', 'supMeasure', 'supSel'];
 const pickUi = (keys) => Object.fromEntries(keys.map((k) => [k, ui[k] ?? null]));
-const layers = () => [ui.viewer, ui.viewer?.big, ui.compare, ui.dialog].filter(Boolean).length;
+const layers = () => [ui.psheet, ui.viewer, ui.viewer?.big, ui.compare, ui.dialog].filter(Boolean).length;
 function closeTop() {
   if (ui.dialog) ui.dialog = null;
   else if (ui.compare) closeCompare();
   else if (ui.viewer?.big) ui.viewer.big = false;
-  else closeViewer();
+  else if (ui.viewer) closeViewer();
+  else ui.psheet = null;
 }
 let shownKeep = null;   // PLACE_KEEP as last shown, saved on the entry when leaving it
 let moving = null;      // 'sync': our own history.go is on its way; 'back': a back press is being carried out
@@ -1728,10 +1742,22 @@ function syncState() {
   return h('button', { class: 'sync' + (stale ? ' stale' : ''), disabled: !!ui.busy, title: 'קורא שוב את הנתונים מ-Drive (כולל מה שנוסף בטלפון)',
     onclick: async () => { try { if (stale) await renew(); await loadDrive(); render(); } catch (e) { note(e.message); } } }, '⟳ ', text);
 }
+const waitingCount = (all) => all.filter((i) => i.needsCheck || i.noTaxInvoice || (i.recheck && !i.excluded) || (i.waiting && !i.excluded && !i.dup && !i.early)).length;
+function navTabs(all) {
+  const check = waitingCount(all);
+  return [['summary', 'סיכום לפי קטגוריה'], ['fixed', 'הוצאות קבועות'], ['list', ['חשבוניות', check ? h('span', { class: 'tab-badge', title: 'חשבוניות לבדיקה' }, check) : null]], ['income', 'פלטפורמות'], ['suppliers', 'ספקים'], ['products', 'מוצרים'], ['meat', 'בשר ועוף'], ['settings', '⚙ הגדרות']];
+}
+function goTab(id, all) {
+  if (ui.tab !== id) Object.assign(ui, { supProduct: null, supPick: null, supMeasure: null, supSel: null });
+  // Into the invoices tab from outside it: "לבדיקה" when anything waits there, otherwise "טופלו".
+  const inside = ['list', ...ASIDE_TABS].includes(ui.tab);
+  ui.tab = id === 'list' && (inside ? onPhone() : waitingCount(all)) ? (inside ? ui.tab : 'check') : id;
+}
 function header(all) {
-  const check = all.filter((i) => i.needsCheck || i.noTaxInvoice || (i.recheck && !i.excluded) || (i.waiting && !i.excluded && !i.dup && !i.early)).length;
+  const phone = onPhone();
   return h('header', {},
-    h('div', { class: 'title' }, h('h1', {}, 'ניהול קניבר'), ui.email ? h('span', { class: 'muted' }, ui.email) : null, ui.token ? syncState() : null),
+    phone ? h('button', { class: 'ph-icon', 'aria-label': 'תפריט', onclick: () => openSheet('nav') }, '☰') : null,
+    phone ? h('div', { class: 'title' }, h('h1', {}, 'חשבוניות'), ui.token ? syncState() : null) : h('div', { class: 'title' }, h('h1', {}, 'ניהול קניבר'), ui.email ? h('span', { class: 'muted' }, ui.email) : null, ui.token ? syncState() : null),
     // Invoices from WhatsApp: in the Android app its own screen; elsewhere, what the phone already sent.
     ui.token ? h('div', { class: 'head-actions' },
       inAndroidApp()
@@ -1739,19 +1765,16 @@ function header(all) {
         : h('button', { class: 'wa-button', disabled: !!ui.busy, title: 'חשבוניות שהטלפון העלה מווטסאפ', 'aria-label': 'חשבוניות מווטסאפ', onclick: () => takeInbox(true).catch((e) => note(e.message)) }, icon('whatsapp')),
     // Adding invoices, one menu: the email scan, one invoice by hand, a WhatsApp chat export.
     ui.token ? h('details', { class: 'add-menu' },
-      h('summary', { class: 'primary' }, '＋ הוספת חשבוניות'),
+      h('summary', { class: 'primary', 'aria-label': 'הוספת חשבוניות' }, phone ? '＋' : '＋ הוספת חשבוניות'),
       h('div', { class: 'add-menu-list' },
         h('button', { disabled: !!ui.busy, onclick: (e) => { e.target.closest('details').open = false; scan(); } }, h('b', {}, icon('mail'), data.lastScan ? 'סרוק מיילים חדשים' : 'סרוק את המייל'),
           h('span', { class: 'muted small' }, data.lastScan ? 'נסרק לאחרונה ' + new Date(data.lastScan).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'חשבוניות וקבלות מהמייל')),
         h('button', { onclick: (e) => { e.target.closest('details').open = false; ui.dialog = { inv: newInvoice() }; render(); } }, h('b', {}, icon('clip'), 'הוספה ידנית'), h('span', { class: 'muted small' }, 'קובץ או צילום של חשבונית. אפשר לבחור כמה קבצים יחד')),
         h('label', { class: 'menu-item' }, h('b', {}, icon('chat'), "ייבוא צ'אט מווטסאפ"), h('span', { class: 'muted small' }, 'קובץ zip שיוצא מווטסאפ עם המדיה. קבצים שכבר יובאו מדלגים עליהם'),
           h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, onchange: (e) => { e.target.closest('details').open = false; importFiles([...e.target.files]); } })))) : null) : null,
-    data.invoices.length ? h('nav', {},
-      [['summary', 'סיכום לפי קטגוריה'], ['fixed', 'הוצאות קבועות'], ['list', ['חשבוניות', check ? h('span', { class: 'tab-badge', title: 'חשבוניות לבדיקה' }, check) : null]], ['income', 'פלטפורמות'], ['suppliers', 'ספקים'], ['products', 'מוצרים'], ['meat', 'בשר ועוף'], ['settings', '⚙ הגדרות']]
-        .map(([id, label]) => h('button', { class: ui.tab === id || (id === 'list' && ['check', 'skipped', 'deleted'].includes(ui.tab)) || (id === 'suppliers' && ui.tab === 'grid') ? 'tab on' : 'tab', onclick: () => { if (ui.tab !== id) Object.assign(ui, { supProduct: null, supPick: null, supMeasure: null, supSel: null });
-          // Into the invoices tab from outside it: "לבדיקה" when anything waits there, otherwise "טופלו".
-          ui.tab = id === 'list' && check && !['list', 'check', 'skipped', 'deleted'].includes(ui.tab) ? 'check' : id;
-          render(); } }, label))) : null,
+    phone ? h('button', { class: 'ph-icon', 'aria-label': 'ייצוא וכלים', onclick: () => openSheet('tools') }, '⋮') : null,
+    data.invoices.length && !phone ? h('nav', {},
+      navTabs(all).map(([id, label]) => h('button', { class: ui.tab === id || (id === 'list' && ['check', 'skipped', 'deleted'].includes(ui.tab)) || (id === 'suppliers' && ui.tab === 'grid') ? 'tab on' : 'tab', onclick: () => { goTab(id, all); render(); } }, label))) : null,
   );
 }
 
@@ -1847,30 +1870,39 @@ function periodBar(all) {
     mode('all', 'הכל', { mode: 'all' }));
 }
 
+/** The invoices tab's filters, for the table and for the phone: [key, label of all, noun, options]. */
+function listFilters(all) {
+  const aside = ASIDE_TABS.includes(ui.tab), docs = aside ? asideDocs(all, ui.tab) : [];
+  const groups = aside ? asideGroups(ui.tab) : [], why = 'why-' + ui.tab;
+  return [groups.filter((g) => docs.some(g.test)).length > 1 || picked(why).length ? [why, 'כל הסיבות', 'סיבות', groups.map((g) => [g.id, `${g.title} (${docs.filter(g.test).length})`])] : null,
+    ['category', 'כל הקטגוריות', 'קטגוריות', CATEGORY_NAMES.map((c) => [c, c])],
+    ['location', 'כל המקומות', 'מקומות', [...LOCATIONS.map((l) => [l, l]), ['none', 'ללא מקום']]],
+    ['type', 'כל סוגי המסמכים', 'סוגים', Object.entries(TYPES)],
+    ['source', 'כל המקורות', 'מקורות', SOURCES]].filter(Boolean);
+}
+const clearFilters = () => { ui.f = {}; ui.hiddenSuppliers = []; ui.search = ''; ui.showAll = false; if (ASIDE_TABS.includes(ui.tab)) ui.asideRep = null; render(); };
+const searchBox = () => h('input', { id: 'search', type: 'search', class: ui.search ? 'on' : null, placeholder: 'חיפוש ספק / מספר', 'aria-label': 'חיפוש ספק או מספר', value: ui.search, oninput: (e) => { ui.search = e.target.value; clearTimeout(filters.t); filters.t = setTimeout(render, 300); } });
+/** What the export holds: the documents of the tab in the shown report, whatever the other filters are. */
+const exportDocs = (all) => (ASIDE_TABS.includes(ui.tab) ? asideDocs(all, ui.tab) : all.filter((i) => i.counted)).filter(inPeriod);
 function filters(all) {
+  if (onPhone()) return phoneFilters(all);
   if (ui.tab === 'income') return periodBar(all);
   const years = [...new Set(all.map((i) => i.date?.slice(0, 4)).filter(Boolean))].sort().reverse();
   const aside = ASIDE_TABS.includes(ui.tab), done = ui.tab === 'list', list = done || aside, byReport = REPORT_TABS.includes(ui.tab);
   const docs = aside ? asideDocs(all, ui.tab) : all.filter((i) => i.counted);
-  const reasons = aside ? asideGroups(ui.tab).filter((g) => docs.some(g.test)) : [];
   const dated = !byReport && !['suppliers', 'products'].includes(ui.tab); // the suppliers pages have their own dates
   const on = (dated && (picked('year').length || picked('month').length)) || (list && (['category', 'location', 'type', 'source'].some((k) => picked(k).length) || ui.hiddenSuppliers?.length || ui.search)) ||
     (done && ui.showAll) || (aside && (picked('why-' + ui.tab).length || ui.asideRep));
-  const clear = () => { ui.f = {}; ui.hiddenSuppliers = []; ui.search = ''; ui.showAll = false; if (aside) ui.asideRep = null; render(); };
   return h('div', { class: 'filters' },
     byReport ? reportPicker(all, docs) : null,
-    reasons.length > 1 || picked('why-' + ui.tab).length ? multiFilter('why-' + ui.tab, 'כל הסיבות', 'סיבות', asideGroups(ui.tab).map((g) => [g.id, `${g.title} (${docs.filter(g.test).length})`])) : null,
     dated ? multiFilter('year', 'כל השנים', 'שנים', years.map((y) => [y, y])) : null,
     dated ? multiFilter('month', 'כל החודשים', 'חודשים', MONTHS.map((m, i) => [String(i + 1).padStart(2, '0'), m])) : null,
-    list ? multiFilter('category', 'כל הקטגוריות', 'קטגוריות', CATEGORY_NAMES.map((c) => [c, c])) : null,
-    list ? multiFilter('location', 'כל המקומות', 'מקומות', [...LOCATIONS.map((l) => [l, l]), ['none', 'ללא מקום']]) : null,
-    list ? multiFilter('type', 'כל סוגי המסמכים', 'סוגים', Object.entries(TYPES)) : null,
-    list ? multiFilter('source', 'כל המקורות', 'מקורות', SOURCES) : null,
+    list ? listFilters(all).map((f) => multiFilter(...f)) : null,
     list ? supplierFilter(docs) : null,
-    list ? h('input', { id: 'search', type: 'search', class: ui.search ? 'on' : null, placeholder: 'חיפוש ספק / מספר', value: ui.search, oninput: (e) => { ui.search = e.target.value; clearTimeout(filters.t); filters.t = setTimeout(render, 300); } }) : null,
+    list ? searchBox() : null,
     done ? h('label', { class: 'check show-all' + (ui.showAll ? ' on' : '') }, h('input', { type: 'checkbox', checked: !!ui.showAll, onchange: (e) => { ui.showAll = e.target.checked; render(); } }), 'הצג גם מה שלא נספר') : null,
-    on ? h('button', { class: 'clear-filters', onclick: clear, title: 'מבטל את כל הסינונים' }, '✕ נקה סינון') : null,
-    h('button', { onclick: () => exportCsv(docs.filter(inPeriod)) }, 'ייצוא לאקסל (CSV)'),
+    on ? h('button', { class: 'clear-filters', onclick: clearFilters, title: 'מבטל את כל הסינונים' }, '✕ נקה סינון') : null,
+    h('button', { onclick: () => exportCsv(list ? exportDocs(all) : docs.filter(inPeriod)) }, 'ייצוא לאקסל (CSV)'),
     done && shownReport() !== 'all' ? h('button', { class: ui.pkg ? 'on' : null, title: 'תיקייה ב-Drive עם כל המסמכים של הדיווח ורשימה שלהם', onclick: () => { ui.pkg = !ui.pkg; ui.shared = null; render(); } }, 'חבילה לרואה חשבון') : null);
 }
 
@@ -1949,7 +1981,7 @@ document.addEventListener('click', (e) => {
 
 // All the invoices: the ones done (first, the default) and the ones to check, two tabs inside it.
 function subTabs(all) {
-  const n = all.filter((i) => i.needsCheck || i.noTaxInvoice || (i.recheck && !i.excluded) || (i.waiting && !i.excluded && !i.dup && !i.early)).length;
+  const n = waitingCount(all);
   const skipped = all.filter((i) => i.excluded || (i.dup || i.covered || (i.early && i.status !== 'not') || i.notExpense || (i.status === 'not' && !i.deliveryNote))).length;
   const binned = data.invoices.length - all.length;
   const tab = (id, label, ...more) => h('button', { class: ui.tab === id ? 'on' : '', onclick: () => { ui.tab = id; render(); } }, label, ...more);
@@ -1979,6 +2011,185 @@ function passFilters(i) {
   return pass('category', i.category) && pass('type', i.docType ?? 'tax_invoice') &&
     pass('location', i.location ?? 'none') && pass('source', sourceKind(i)) && !(ui.hiddenSuppliers ?? []).includes(i.key) &&
     (!q || norm(i.supplierName).includes(q) || norm(i.legalName).includes(q) || norm(i.number).includes(q) || norm(i.subject).includes(q));
+}
+
+// ------------------------------------------------------------------------------------------------
+// The invoices tab on a phone: a list instead of the table, grouped by date or by supplier (the owner's pick), the
+// report and its total above it, and search, filters and order in a bar at the bottom, near the thumb. The filters,
+// the reports and the actions are the table's own (listFilters, asideGroups); only the way they are shown differs.
+const narrow = matchMedia('(max-width: 640px)');
+narrow.addEventListener('change', () => { ui.psheet = null; render(); });
+const onPhone = () => narrow.matches && data.invoices.length > 0 && ['list', ...ASIDE_TABS].includes(ui.tab);
+const PGROUP = 'kanibar-phone-group';
+const phoneGroup = () => (localStorage.getItem(PGROUP) === 'supplier' ? 'supplier' : 'date');
+const PSORTS = {
+  date: [['new', 'תאריך: מהחדש לישן'], ['old', 'תאריך: מהישן לחדש'], ['high', 'סכום: מהגבוה לנמוך'], ['low', 'סכום: מהנמוך לגבוה']],
+  supplier: [['high', 'סכום: מהגבוה לנמוך'], ['low', 'סכום: מהנמוך לגבוה'], ['name', 'שם הספק: א עד ת']],
+};
+const phoneSort = () => ui.psort?.[phoneGroup()] ?? PSORTS[phoneGroup()][0][0];
+const openSheet = (name) => { ui.psheet = name; render(); };
+const closeSheet = () => { ui.psheet = null; render(); };
+const docsCount = (n) => (n === 1 ? 'מסמך אחד' : `${n} מסמכים`);
+const countedSum = (rows, aside) => rows.reduce((s, i) => s + (aside || i.counted ? signed(i) ?? 0 : 0), 0);
+const WEEKDAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+function dayName(iso) {
+  if (!iso) return 'בלי תאריך';
+  const [y, m, d] = iso.split('-').map(Number);
+  return `יום ${WEEKDAYS[new Date(y, m - 1, d).getDay()]}, ${d}.${m}` + (y === new Date().getFullYear() ? '' : `.${y}`);
+}
+/** The rows the invoices tab shows now, before any order: one place for the total, the list and the filters' button. */
+function shownRows(all) {
+  return ASIDE_TABS.includes(ui.tab) ? asideRows(all, ui.tab) : all.filter((i) => inPeriod(i) && (i.counted || ui.showAll) && passFilters(i));
+}
+/** The phone's filters: [key, title, [[value, label, how many]], picked values, set]. The suppliers are kept as the hidden
+ *  ones (as the table's filter does), and shown here like the others: nothing picked is all of them. */
+function phoneFilterList(all) {
+  const aside = ASIDE_TABS.includes(ui.tab), docs = (aside ? asideDocs(all, ui.tab) : all.filter((i) => i.counted || ui.showAll)).filter(inPeriod);
+  const groups = aside ? asideGroups(ui.tab) : [];
+  const is = { category: (i) => i.category, location: (i) => i.location ?? 'none', type: (i) => i.docType ?? 'tax_invoice', source: sourceKind };
+  const titles = { category: 'קטגוריה', location: 'מקום', type: 'סוג מסמך', source: 'מקור' };
+  const out = listFilters(all).map(([key, , , options]) => [key, titles[key] ?? 'סיבה',
+    options.map(([v, l]) => (is[key] ? [v, l, docs.filter((i) => is[key](i) === v).length] : [v, groups.find((g) => g.id === v).title, docs.filter(groups.find((g) => g.id === v).test).length])),
+    picked(key).filter((v) => v !== '-'), (vals) => { ui.f = { ...ui.f, [key]: vals }; render(); }]);
+  const names = new Map(docs.map((i) => [i.key, i.supplierName])), hidden = new Set(ui.hiddenSuppliers ?? []);
+  const keys = [...names.keys()];
+  out.push(['supplier', 'ספק', [...names].sort((a, b) => a[1].localeCompare(b[1], 'he')).map(([k, n]) => [k, n, docs.filter((i) => i.key === k).length]),
+    keys.some((k) => hidden.has(k)) ? keys.filter((k) => !hidden.has(k)) : [],
+    (vals) => { ui.hiddenSuppliers = vals.length ? keys.filter((k) => !vals.includes(k)) : []; render(); }]);
+  return out.map(([k, t, options, sel, set]) => [k, t, options.filter(([v, , n]) => n || sel.includes(v)), sel, set]);
+}
+/** Above the list: the report with its total, the grouping, and the filters that are on. Below it, fixed: the bar. */
+function phoneFilters(all) {
+  const aside = ASIDE_TABS.includes(ui.tab), rows = shownRows(all), r = shownReport(), group = phoneGroup();
+  const list = phoneFilterList(all), on = list.filter(([, , , sel]) => sel.length);
+  const setGroup = (g) => { localStorage.setItem(PGROUP, g); render(); };
+  const seg = (g, label) => h('button', { class: group === g ? 'on' : null, 'aria-pressed': String(group === g), onclick: () => setGroup(g) }, label);
+  const n = on.length + (!aside && ui.showAll ? 1 : 0);
+  const count = aside ? rows.length : rows.filter((i) => i.counted).length;
+  return h('div', { class: 'ph-top' },
+    h('div', { class: 'ph-sum' },
+      h('button', { class: 'ph-report', onclick: () => openSheet('report') }, r === 'all' ? 'כל הדיווחים' : `דיווח ${reportName(r)}`, ' ▾'),
+      h('div', { class: 'ph-total' }, h('b', {}, h('bdi', {}, money(Math.round(countedSum(rows, aside) * 100) / 100))),
+        h('span', {}, docsCount(count) + (rows.length > count ? ` · ועוד ${rows.length - count} שלא נספרים` : '')))),
+    h('div', { class: 'ph-seg', role: 'group', 'aria-label': 'איך לסדר את הרשימה' }, seg('date', 'לפי תאריך'), seg('supplier', 'לפי ספק')),
+    n ? h('div', { class: 'ph-on' },
+      on.map(([, title, options, sel, set]) => h('button', { 'aria-label': `הסר סינון ${title}`, onclick: () => set([]) },
+        (sel.length === 1 ? options.find(([v]) => v === sel[0])?.[1] ?? title : `${title}: ${sel.length}`) + ' ✕')),
+      !aside && ui.showAll ? h('button', { onclick: () => { ui.showAll = false; render(); } }, 'גם מה שלא נספר ✕') : null,
+      h('button', { class: 'link', onclick: clearFilters }, 'נקה הכול')) : null,
+    h('div', { class: 'ph-dock' },
+      searchBox(),
+      h('button', { class: n ? 'on' : null, onclick: () => openSheet('filter') }, n ? `סינון (${n})` : 'סינון'),
+      h('button', { onclick: () => openSheet('sort') }, 'מיון')));
+}
+/** A quick action's click, with a way back: what it changed in the invoices is kept until the toast goes. */
+function undoable(i, click) {
+  const was = new Map(data.invoices.map((x) => [x, { ...x }]));
+  click();
+  const changed = [...was].map(([x, old]) => [x, [...new Set([...Object.keys(old), ...Object.keys(x)])].filter((k) => k !== 'touched' && old[k] !== x[k]).map((k) => [k, old[k]])]).filter(([, k]) => k.length);
+  if (!changed.length) return;
+  const now = view().find((x) => x.id === i.id), toast = { at: Date.now() };
+  toast.text = (changed.length > 1 ? `כל החשבוניות של ${i.supplierName}` : i.supplierName) + ': ' + (now ? labels(now)[0][0] : 'עודכן');
+  toast.undo = () => {
+    for (const [x, keys] of changed) {
+      const cur = data.invoices.find((y) => y.id === x.id); // the list may have come again from Drive meanwhile
+      if (cur) for (const [k, v] of keys) if (v === undefined) delete cur[k]; else cur[k] = v;
+    }
+    ui.toast = null; ui.message = null; save(); render();
+  };
+  ui.toast = toast; render();
+  setTimeout(() => { if (ui.toast === toast) { ui.toast = null; document.querySelector('.ph-toast')?.remove(); } }, 7000);
+}
+const phoneToast = () => h('div', { class: 'ph-toast', role: 'status' }, h('span', {}, ui.toast.text), h('button', { onclick: ui.toast.undo }, 'בטל'));
+// Approving all of a supplier's invoices: offered once, under the supplier's group, and not on each invoice's row.
+const WHOLE_SUPPLIER = 'אשר את כל הספק';
+/** One invoice in the list. Inside its supplier's group the date takes the place of the name. */
+function phoneRow(i, aside, ids, { bySupplier = false, dated = false } = {}) {
+  const m = mark(i), kind = typeName(i.docType);
+  // What is wrong in words, the general state only when nothing more exact is said.
+  let says = labels(i).filter(([t]) => t !== 'נספר בדוח');
+  says.push(...(aside?.tags(i) ?? []).map((n) => [n.textContent, n.classList.contains('warn') ? 'warn' : 'muted']));
+  if (says.length > 1) says = says.filter(([t]) => !['ממתין לאישור', 'צריך השלמה', 'הוחזרה לבדיקה'].includes(t));
+  if (outsideReport(i)) says.push(['מחוץ לתקופה', 'muted']);
+  const quick = aside ? aside.actions(i).filter((n) => n.tagName !== 'SPAN' && n.textContent !== WHOLE_SUPPLIER) : [];
+  // The quick actions are the panel's own; those that change the invoice can be taken back. The rest are in the panel.
+  const buttons = quick.slice(0, 2).map((n) => {
+    if (n.tagName === 'A') return h('a', { href: n.href, target: '_blank', rel: 'noopener' }, n.textContent);
+    return h('button', { class: ui.tab === 'check' && ['אשר', 'טופל, לספור'].includes(n.textContent) ? 'primary' : null, onclick: () => undoable(i, () => n.click()) }, n.textContent);
+  });
+  if (aside && i.dupOf) buttons.unshift(h('button', { onclick: () => openCompare(i, i.dupOf) }, 'השווה'), h('button', { onclick: () => goToInvoice(i.dupOf) }, 'למקורית'));
+  if (i.deleted) buttons.push(h('button', { onclick: () => { setDeleted(i.id, false); note('החשבונית שוחזרה.', 'ok'); } }, 'שחזר חשבונית'));
+  const tone = says.some(([, t]) => t === 'warn') ? 'warn' : says.every(([, t]) => t === 'ok') ? 'ok' : 'muted';
+  return h('div', { class: `ph-row ${m.class} ${!i.counted && !aside ? 'dim' : ''}`, style: m.style, 'data-file': '1', 'data-id': i.id },
+    h('button', { class: 'ph-open', onclick: () => openFile(i, aside?.actions, ids) },
+      h('span', { class: 'ph-line' }, h('span', { class: 'ph-name' }, bySupplier ? fmtDate(i.date) : i.supplierName),
+        h('bdi', { class: 'ph-amount' + (signed(i) < 0 ? ' credit' : '') }, money(signed(i)))),
+      h('span', { class: 'ph-meta' }, (bySupplier ? [kind, i.number, i.location] : [dated ? fmtDate(i.date) : null, kind, i.category, i.location]).filter(Boolean).join(' · ')),
+      says.length ? h('span', { class: 'ph-says ' + tone }, says.map(([t]) => t).join(' · ')) : null),
+    buttons.length ? h('div', { class: 'ph-acts' }, buttons) : null);
+}
+function phoneList(rows, aside) {
+  if (!rows.length) return h('div', { class: 'ph-empty' }, h('b', {}, 'אין חשבוניות בסינון הזה'),
+    ui.search ? h('p', { class: 'muted' }, `חיפוש: "${ui.search}"`) : null, h('button', { onclick: clearFilters }, 'נקה סינון'));
+  const sort = phoneSort(), total = (i) => signed(i) ?? 0, newest = (a, b) => String(b.date ?? '').localeCompare(String(a.date ?? ''));
+  const group = (key) => { const m = new Map(); for (const i of rows) m.set(key(i), [...(m.get(key(i)) ?? []), i]); return [...m]; };
+  if (phoneGroup() === 'supplier') {
+    const groups = group((i) => i.key).map(([key, list]) => ({ key, list: list.sort(newest), sum: countedSum(list, aside) }));
+    groups.sort((a, b) => (sort === 'name' ? a.list[0].supplierName.localeCompare(b.list[0].supplierName, 'he') : sort === 'low' ? a.sum - b.sum : b.sum - a.sum));
+    // What waits for a decision is shown open; elsewhere the suppliers' totals come first.
+    const isOpenGroup = (g) => ui.popen?.[ui.tab + g.key] ?? ui.tab === 'check';
+    const ids = groups.filter(isOpenGroup).flatMap((g) => g.list.map((i) => String(i.id))), max = Math.max(1, ...groups.map((g) => g.sum));
+    return h('div', { class: 'ph-list' }, groups.map((g) => {
+      const open = isOpenGroup(g);
+      const whole = open && aside ? g.list.flatMap((i) => aside.actions(i)).filter((n) => n.textContent === WHOLE_SUPPLIER) : [];
+      return h('section', { class: 'ph-group' },
+        h('button', { class: 'ph-open', 'aria-expanded': String(open), onclick: () => { ui.popen = { ...ui.popen, [ui.tab + g.key]: !open }; render(); } },
+          h('span', { class: 'ph-line' }, h('span', { class: 'ph-name' }, g.list[0].supplierName), h('bdi', { class: 'ph-amount' }, money(Math.round(g.sum * 100) / 100))),
+          h('span', { class: 'ph-line ph-meta' }, h('span', {}, [docsCount(g.list.length), g.list[0].category].filter(Boolean).join(' · ')), h('span', { 'aria-hidden': 'true' }, open ? '▴' : '▾')),
+          aside ? null : h('span', { class: 'ph-bar' }, h('i', { style: `width:${Math.max(0, (g.sum / max) * 100)}%` }))),
+        open ? g.list.map((i) => phoneRow(i, aside, ids, { bySupplier: true })) : null,
+        open && whole.length > 1 ? h('div', { class: 'ph-acts ph-whole' }, h('button', { onclick: () => undoable(g.list[0], () => whole[0].click()) }, `${WHOLE_SUPPLIER} (${whole.length})`)) : null);
+    }));
+  }
+  if (sort === 'high' || sort === 'low') {
+    const list = [...rows].sort((a, b) => (sort === 'high' ? total(b) - total(a) : total(a) - total(b))), ids = list.map((i) => String(i.id));
+    return h('div', { class: 'ph-list' }, list.map((i) => phoneRow(i, aside, ids, { dated: true })));
+  }
+  const days = group((i) => i.date ?? '').sort((a, b) => (sort === 'old' ? a[0].localeCompare(b[0]) : b[0].localeCompare(a[0])));
+  const ids = days.flatMap(([, list]) => list.map((i) => String(i.id)));
+  return h('div', { class: 'ph-list' }, days.map(([d, list]) => h('section', {},
+    h('div', { class: 'ph-day' }, h('span', {}, dayName(d)), list.length > 1 ? h('bdi', {}, money(Math.round(countedSum(list, aside) * 100) / 100)) : null),
+    list.map((i) => phoneRow(i, aside, ids)))));
+}
+/** What opens from the bottom of the screen: the menu of the tabs, the tools, the reports, the order, the filters. */
+function phoneSheet(all) {
+  const aside = ASIDE_TABS.includes(ui.tab), rows = shownRows(all), what = ui.psheet;
+  const pick = (label, small, on, onclick) => h('button', { class: 'ph-pick' + (on ? ' on' : ''), 'aria-pressed': String(!!on), onclick }, h('span', {}, label, small ? h('small', {}, small) : null), on ? '✓' : null);
+  const then = (fn) => () => { ui.psheet = null; fn(); render(); };
+  const parts = {
+    nav: () => ['ניהול קניבר', [navTabs(all).map(([id, label]) => pick(label, null, id === 'list', then(() => goTab(id, all)))), ui.token ? h('div', { class: 'ph-sync' }, syncState()) : null, ui.email ? h('p', { class: 'muted small' }, ui.email) : null]],
+    tools: () => ['כלים', [
+      pick('ייצוא לאקסל (CSV)', `${aside ? 'כל המסמכים בלשונית' : 'כל המסמכים שנספרים'}, בדיווח שנבחר`, false, then(() => exportCsv(exportDocs(all)))),
+      !aside && shownReport() !== 'all' ? pick('חבילה לרואה חשבון', 'תיקייה ב-Drive עם כל המסמכים של הדיווח', !!ui.pkg, then(() => { ui.pkg = !ui.pkg; ui.shared = null; scrollTo(0, 0); })) : null]],
+    report: () => {
+      const docs = aside ? asideDocs(all, ui.tab) : all.filter((i) => i.counted), first = aside ? 'all' : currentReport();
+      const set = (v) => then(() => { ui[aside ? 'asideRep' : 'rep'] = v === first ? null : v; });
+      return ['דיווח לרואה החשבון', [...reportList(all).reverse().map((r) => pick(reportName(r), (r === currentReport() ? 'הנוכחי · ' : '') + docsCount(docs.filter((i) => reportOf(i) === r).length), shownReport() === r, set(r))),
+        pick('כל הדיווחים', docsCount(docs.length), shownReport() === 'all', set('all'))]];
+    },
+    sort: () => ['מיון', PSORTS[phoneGroup()].map(([id, label]) => pick(label, null, phoneSort() === id, then(() => { ui.psort = { ...ui.psort, [phoneGroup()]: id }; })))],
+    filter: () => ['סינון', [phoneFilterList(all).filter(([, , options]) => options.length).map(([, title, options, sel, set]) => h('section', {}, h('h3', {}, title),
+      h('div', { class: 'ph-chips' }, options.map(([v, label, n]) => h('button', { class: sel.includes(v) ? 'on' : null, 'aria-pressed': String(sel.includes(v)),
+        onclick: () => set(sel.includes(v) ? sel.filter((x) => x !== v) : [...sel, v]) }, `${label} (${n})`))))),
+      aside ? null : h('label', { class: 'ph-check' }, h('input', { type: 'checkbox', checked: !!ui.showAll, onchange: (e) => { ui.showAll = e.target.checked; render(); } }), 'הצג גם מה שלא נספר')],
+      [h('button', { onclick: clearFilters }, 'נקה'), h('button', { class: 'primary', onclick: closeSheet }, rows.length ? `הצג ${docsCount(rows.length)}` : 'אין מסמכים מתאימים')]],
+  };
+  const [title, content, foot] = parts[what]();
+  return h('div', { class: 'ph-over', onclick: (e) => { if (e.target.classList.contains('ph-over')) closeSheet(); } },
+    h('div', { class: 'ph-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      h('div', { class: 'ph-sheet-head' }, h('h2', {}, title), h('button', { class: 'ph-icon', 'aria-label': 'סגירה', onclick: closeSheet }, '✕')),
+      h('div', { class: 'ph-sheet-body', 'data-sheet': what }, content),
+      foot ? h('div', { class: 'ph-sheet-foot' }, foot) : null));
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -3474,6 +3685,7 @@ const stat = (label, value, cls = '', onclick) => h(onclick ? 'button' : 'div', 
 /** The invoices' table. `aside`: the list of documents that wait, are not counted or were deleted: none is dimmed, the
  *  total is of what is shown, `tags` adds to a row's labels, and `actions` are the panel's buttons for a document. */
 function table(rows, aside = null) {
+  if (onPhone()) return phoneList(rows, aside);
   if (!rows.length) return h('div', { class: 'card center muted' }, 'אין חשבוניות בסינון הזה.');
   // Only what is counted adds up; documents shown beside them ("show what is not counted") do not.
   const counted = aside ? rows : rows.filter((i) => i.counted);
@@ -3632,7 +3844,7 @@ function asideGroups(part) {
     { id: 'waiting', title: 'ממתינות לאישורך', hint: 'חשבוניות שחסר בהן פרט חובה: ספק, ח.פ של הספק, מספר, תאריך, סכום, או שם העסק כלקוח. לא נספרות עד שתשלים או תאשר.',
       test: (i) => i.waiting && !i.excluded && !i.dup && !i.early, extra: (i) => [
         link('אשר', () => patch(i, { approved: true }), { 'data-tip': 'החשבונית הזאת בלבד: היא של המסעדה ונכונה, גם אם חסר בה פרט. היא תיספר בדוח.' }),
-        i.buyer === 'ok' ? null : link('אשר את כל הספק', () => approveSupplier(i), { 'data-tip': `כל החשבוניות שכבר יש כאן מהספק הזה (${i.supplierName}) מאושרות כשל המסעדה ונספרות בדוח, גם אם לא כתוב בהן שם העסק. חשבונית חדשה ממנו בעתיד תצטרך אישור משלה.` }),
+        i.buyer === 'ok' ? null : link(WHOLE_SUPPLIER, () => approveSupplier(i), { 'data-tip': `כל החשבוניות שכבר יש כאן מהספק הזה (${i.supplierName}) מאושרות כשל המסעדה ונספרות בדוח, גם אם לא כתוב בהן שם העסק. חשבונית חדשה ממנו בעתיד תצטרך אישור משלה.` }),
         link('לא הוצאה של המסעדה', () => patch(i, { excluded: true }))] },
     { id: 'link', title: 'קישורים שלא ירדו ומיילים חשודים', hint: 'מיילים שמדברים על חשבונית, אבל הקישור לא הוריד קובץ או שאין בהם קובץ בכלל. פתח את הקישור או את המייל, הורד את החשבונית והוסף אותה ידנית (+ הוסף חשבונית), ואז כבה "הוצאה של המסעדה" במסמך הזה.',
       test: (i) => i.needsCheck && linkish(i), extra: (i) => [h('span', { class: 'tag warn' }, reasons[i.status]),
@@ -3647,11 +3859,16 @@ function asideDocs(all, part) {
   const groups = asideGroups(part);
   return (part === 'deleted' ? view(data.invoices.filter((i) => i.deleted)) : all).filter((i) => groups.some((g) => g.test(i)));
 }
+/** Those of them that pass the report, the reason and the other filters. */
+function asideRows(all, part) {
+  const groups = asideGroups(part), why = picked('why-' + part);
+  return asideDocs(all, part).filter((i) => inPeriod(i) && (!why.length || groups.some((g) => why.includes(g.id) && g.test(i))) && passFilters(i));
+}
 /** לבדיקה, לא נספרו and נמחקו: the same table and filters as טופלו. */
 function asideTab(all, part) {
   const groups = asideGroups(part), why = 'why-' + part;
   const docs = asideDocs(all, part);
-  const rows = docs.filter((i) => inPeriod(i) && (!picked(why).length || groups.some((g) => picked(why).includes(g.id) && g.test(i))) && passFilters(i));
+  const rows = asideRows(all, part);
   const extras = (i) => groups.filter((g) => g.test(i)).map((g) => g.extra(i)).flat(Infinity).filter(Boolean);
   // A tag that only repeats one of the row's labels is left out.
   const tags = (i) => { const has = labels(i).map(([t]) => t); return extras(i).filter((n) => n.tagName === 'SPAN' && !has.includes(n.textContent)); };

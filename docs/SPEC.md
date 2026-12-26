@@ -18,6 +18,12 @@ another file is named.
 | בשר ועוף | A POS items report (דוח פריטים, xlsx) uploaded here, turned into kilos sold by the owner's grams per dish (`meat.js`), against the kilos bought in the same dates. See Meat below |
 | לבדיקה | Settings (the business's names and ID numbers, supplier names, agreements) and the documents that need a decision |
 
+**The invoices tab on a phone** (640px and narrower, `onPhone`; styles under `body.ph`): a list instead of the table, grouped by
+date or by supplier (the pick is kept on the device, `kanibar-phone-group`), with the report and total above it and search,
+filters and order in a bar at the bottom. The menu, tools, reports, order and filters open as sheets (`ui.psheet`). It uses
+the table's own filters and actions (`listFilters`, `asideGroups`), so a new filter or reason shows in both. A quick action
+on a row can be undone for a few seconds. In the file panel the details fill the screen and the file opens on a tap.
+
 **The back button** (`syncHistory`): goes back to the screen before, with its filters and scroll; what is open over the
 screen (the file panel, a comparison, a form) closes first. Each is an entry of the browser's history. A new kind of
 inner screen adds its `ui` field to `PLACE`; something new that opens over the screen joins `layers` and `closeTop`.
