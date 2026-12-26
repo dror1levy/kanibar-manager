@@ -4,7 +4,7 @@ import { asideDocs, asideGroups } from './aside.js';
 import { ASIDE_TABS, CATEGORY_NAMES, LOCATIONS, MONTHS_FULL, TYPES } from './const.js';
 import { h } from './dom.js';
 import { SOURCES } from './labels.js';
-import { currentReport, ensureInc, FIRST_REPORT, inPeriod, picked, reportName, reportOf, shiftReport,
+import { currentReport, ensureInc, filedAt, FIRST_REPORT, inPeriod, picked, reportName, reportOf, shiftReport,
   shownReport } from './reports.js';
 import { render, ui } from './state.js';
 import { rangePicker } from './widgets.js';
@@ -66,7 +66,7 @@ export function reportPicker(all, docs) {
   return h('div', { class: 'report-pick' + (r === first ? '' : ' on') },
     h('button', { class: 'step', title: 'הדיווח הקודם', disabled: r === 'all' || r <= FIRST_REPORT, onclick: () => set(shiftReport(r, -1)) }, '‹'),
     h('select', { title: 'הדיווח הדו-חודשי לרואה החשבון: החשבוניות ששייכות אליו, גם אם התאריך שלהן מוקדם יותר', onchange: (e) => set(e.target.value) },
-      [...list].reverse().map((x) => h('option', { value: x, selected: x === r }, `דיווח ${reportName(x)}${x === cur ? ' (הנוכחי)' : ''} · ${n(x)}`)),
+      [...list].reverse().map((x) => h('option', { value: x, selected: x === r }, `דיווח ${reportName(x)}${x === cur ? ' (הנוכחי)' : filedAt(x) ? ' (הוגש)' : ''} · ${n(x)}`)),
       h('option', { value: 'all', selected: r === 'all' }, 'כל הדיווחים')),
     h('button', { class: 'step', title: 'הדיווח הבא', disabled: r === 'all' || r >= list.at(-1), onclick: () => set(shiftReport(r, 1)) }, '›'),
     !aside && r !== cur ? h('button', { class: 'link small', onclick: () => set(null) }, 'לדיווח הנוכחי') : null);

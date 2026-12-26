@@ -8,9 +8,9 @@ import { clearFilters, exportDocs, listFilters, reportList, searchBox } from './
 import { signed, view } from './invoices.js';
 import { labels, mark, sourceKind } from './labels.js';
 import { goTab, navTabs, syncState } from './nav.js';
-import { exportCsv } from './package.js';
+import { exportCsv, filing } from './package.js';
 import { goToInvoice, openFile } from './panel.js';
-import { currentReport, inPeriod, outsideReport, picked, reportName, reportOf, shownReport } from './reports.js';
+import { currentReport, filedAt, inPeriod, outsideReport, picked, reportName, reportOf, shownReport } from './reports.js';
 import { data, note, render, ui } from './state.js';
 import { save, setDeleted } from './store.js';
 
@@ -157,18 +157,19 @@ export function phoneList(rows, aside) {
 }
 /** What opens from the bottom of the screen: the menu of the tabs, the tools, the reports, the order, the filters. */
 export function phoneSheet(all) {
-  const aside = ASIDE_TABS.includes(ui.tab), rows = shownRows(all), what = ui.psheet;
+  const aside = ASIDE_TABS.includes(ui.tab), rows = shownRows(all), what = ui.psheet, file = aside ? null : filing(all);
   const pick = (label, small, on, onclick) => h('button', { class: 'ph-pick' + (on ? ' on' : ''), 'aria-pressed': String(!!on), onclick }, h('span', {}, label, small ? h('small', {}, small) : null), on ? '✓' : null);
   const then = (fn) => () => { ui.psheet = null; fn(); render(); };
   const parts = {
     nav: () => ['ניהול קניבר', [navTabs(all).map(([id, label]) => pick(label, null, id === 'list', then(() => goTab(id, all)))), ui.token ? h('div', { class: 'ph-sync' }, syncState()) : null, ui.email ? h('p', { class: 'muted small' }, ui.email) : null]],
     tools: () => ['כלים', [
       pick('ייצוא לאקסל (CSV)', `${aside ? 'כל המסמכים בלשונית' : 'כל המסמכים שנספרים'}, בדיווח שנבחר`, false, then(() => exportCsv(exportDocs(all)))),
-      !aside && shownReport() !== 'all' ? pick('חבילה לרואה חשבון', 'תיקייה ב-Drive עם כל המסמכים של הדיווח', !!ui.pkg, then(() => { ui.pkg = !ui.pkg; ui.shared = null; scrollTo(0, 0); })) : null]],
+      !aside && shownReport() !== 'all' ? pick('חבילה לרואה חשבון', 'תיקייה ב-Drive עם כל המסמכים של הדיווח', !!ui.pkg, then(() => { ui.pkg = !ui.pkg; ui.shared = null; scrollTo(0, 0); })) : null,
+      !aside && file ? pick(file.label, file.title, file.filed, then(file.act)) : null]],
     report: () => {
       const docs = aside ? asideDocs(all, ui.tab) : all.filter((i) => i.counted), first = aside ? 'all' : currentReport();
       const set = (v) => then(() => { ui[aside ? 'asideRep' : 'rep'] = v === first ? null : v; });
-      return ['דיווח לרואה החשבון', [...reportList(all).reverse().map((r) => pick(reportName(r), (r === currentReport() ? 'הנוכחי · ' : '') + docsCount(docs.filter((i) => reportOf(i) === r).length), shownReport() === r, set(r))),
+      return ['דיווח לרואה החשבון', [...reportList(all).reverse().map((r) => pick(reportName(r), (r === currentReport() ? 'הנוכחי · ' : filedAt(r) ? 'הוגש · ' : '') + docsCount(docs.filter((i) => reportOf(i) === r).length), shownReport() === r, set(r))),
         pick('כל הדיווחים', docsCount(docs.length), shownReport() === 'all', set('all'))]];
     },
     sort: () => ['מיון', PSORTS[phoneGroup()].map(([id, label]) => pick(label, null, phoneSort() === id, then(() => { ui.psort = { ...ui.psort, [phoneGroup()]: id }; })))],
