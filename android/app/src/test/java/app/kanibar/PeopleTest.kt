@@ -102,6 +102,27 @@ class PeopleTest {
         assertFalse(items(from("לא נאמר")).single().has("from"))
     }
 
+    @Test fun aPictureIsReadWithWhatIsSeenInIt() {
+        fun pic(seen: String, text: String = "", mime: String = "image/jpeg", hidden: Boolean = false) = People.Message(chat, t0, "דליה", text, false, "Media/1.jpg", mime, seen, hidden)
+        assertTrue(pic("").unseen); assertFalse(pic("רשימה").unseen); assertFalse(pic("", mime = "image/webp").visual)
+        val r = People.request(dani, null, listOf(pic("חלב 4, חשבון 123456789", "מה שחסר"), pic("", mime = "video/mp4")), ZoneOffset.UTC)
+        assertTrue("[תמונה] מה שחסר (נראה בה: חלב 4, חשבון [מספר])" in r); assertTrue(r.endsWith("דליה: [וידאו]"))
+        fun note(m: People.Message) = items(People.merge(dani, null, answer("", listOf(item("open", "להזמין חלב", "חלב 4").put("from", JSONArray(listOf(1))))), listOf(m), t0 + 9)).single()
+        val kept = note(pic("חסר: חלב 4"))
+        assertFalse(kept.has("unsure")); assertFalse(kept.has("voice"))
+        assertEquals("Media/1.jpg", kept.getJSONArray("from").getJSONObject(0).getString("path"))
+        assertFalse(note(pic("חלב 4", hidden = true)).getJSONArray("from").getJSONObject(0).has("path"))
+    }
+
+    @Test fun whatWasPassedOverIsListedForAWeek() {
+        val said = listOf(m(t0, "חסר חלב"), m(t0 + 1, "אוקיי", who = People.OWNER), m(t0 + 2, "ומה עם הבירה?"))
+        val s = People.merge(dani, null, answer("", listOf(item("open", "להזמין חלב", "חסר חלב"))), said, t0 + 9)
+        fun passed(s: JSONObject) = s.getJSONArray("passed").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("text") } }
+        assertEquals(listOf("ומה עם הבירה?"), passed(s))
+        assertEquals(emptyList<String>(), passed(People.merge(dani, s, answer("", listOf(item("open", "לבדוק בירה", "עם הבירה"))), said.takeLast(1), t0 + 10)))
+        assertEquals(listOf("חדש"), passed(People.merge(dani, s, answer("", emptyList()), listOf(m(t0 + 8 * 24L * 3600 * 1000, "חדש")), t0 + 8 * 24L * 3600 * 1000)))
+    }
+
     @Test fun anOlderSummaryGetsItsMessagesAndIsReadAgain() {
         val day = 24L * 3600 * 1000
         val at = java.time.Instant.parse("2026-12-15T10:00:00Z").toEpochMilli()
@@ -128,5 +149,6 @@ class PeopleTest {
         val ask = Ask.people(f.readText())
         assertTrue(ask.models.isNotEmpty()); assertTrue(ask.schema.getJSONObject("properties").has("new_items")); assertTrue("closed" in ask.prompt)
         assertTrue(Ask.voice(f.readText()).schema.getJSONObject("properties").has("recordings"))
+        assertTrue(Ask.look(f.readText()).schema.getJSONObject("properties").has("files"))
     }
 }

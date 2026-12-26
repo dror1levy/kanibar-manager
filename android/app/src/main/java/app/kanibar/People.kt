@@ -8,27 +8,39 @@ import java.time.ZoneId
 /**
  * The people tab (owner, 2026-12-26): a summary of what mattered in the chat with each person picked on the site. The rules
  * alone, with no Android in them; [PeopleWorker] runs them. The words of the chats go to Gemini; what is kept in Drive is the
- * notes, each with the messages it was taken from (owner, 2026-12-26), and no other message.
+ * notes, each with the messages it was taken from (owner, 2026-12-26), and for a few days the messages no note was taken from.
  */
 object People {
     /** Someone picked on the site (people.js): [phones] as WhatsApp keeps them, [groups] by jid (picked from the phone's list) or by name (typed), [done] the notes the owner ticked off. */
     data class Person(val id: String, val name: String, val kind: String, val phones: Set<String>, val groups: Set<String>, val done: Set<String>)
 
     /** A message of a chat with someone picked. [source]: [ofPhone] or [ofGroup]. [who]: the writer's name, [OWNER] for the owner.
-     *  [voice]: a voice message; [text] is then what was heard in it, empty until it was written down. [file], [mime]: the recording. */
-    data class Message(val source: String, val at: Long, val who: String, val text: String, val voice: Boolean = false, val file: String? = null, val mime: String? = null) {
+     *  [voice]: a voice message; [text] is then what was heard in it, empty until it was written down. [file], [mime]: the recording, picture or video.
+     *  [seen]: what Gemini wrote down from a picture or a video. [hidden]: it shows something private, so the file itself is not kept. */
+    data class Message(val source: String, val at: Long, val who: String, val text: String, val voice: Boolean = false, val file: String? = null, val mime: String? = null, val seen: String = "", val hidden: Boolean = false) {
         val unheard: Boolean get() = voice && text.isBlank()
+        val visual: Boolean get() = !voice && look(mime) != null
+        /** Has a picture or a video to be looked at. */
+        val unseen: Boolean get() = visual && file != null && seen.isBlank()
+        /** All its words, also those from the picture. */
+        val words: String get() = if (seen.isBlank()) text else "$text $seen"
     }
 
     const val OWNER = "אני"
     /** Before the words of a voice message; [VOICE] stands for one whose words are not known. */
     const val HEARD = "[הקלטה]"
     const val VOICE = "[הודעה קולית]"
+    /** Before the caption of a picture or a video, and before what was seen in it. */
+    const val PICTURE = "[תמונה]"
+    const val VIDEO = "[וידאו]"
+    const val SEEN = "נראה בה:"
+    /** Pictures and videos older than this are not looked at in the first reading: there may be hundreds. */
+    const val LOOK_DAYS = 14
     /** How far back the first reading of a chat goes. */
     const val FIRST_DAYS = 90
     private const val CHUNK = 40_000
     private const val LONGEST = 6_000
-    /** A portion's room for a voice message not written down yet, and how many of them it may have: each takes time. */
+    /** A portion's room for a voice message, picture or video not written down yet, and how many of them it may have: each takes time. */
     private const val VOICE_ROOM = 1_500
     private const val VOICES = 24
     /** Recordings sent together, by count and bytes: a request may have 20 MB, and base64 adds a third. */
@@ -38,6 +50,9 @@ object People {
     const val FORM = 2
     /** The most messages kept with one note. */
     private const val SOURCES = 6
+    /** For how long, and how many, messages that no note was taken from are shown: so that nothing is passed over unseen. */
+    private const val PASSED_DAYS = 7
+    private const val PASSED = 60
     /** How far back an older summary is read again, for what the prompt of that time passed over. */
     private const val AGAIN_DAYS = 7
 
@@ -74,7 +89,13 @@ object People {
 
     private fun line(m: Message, zone: ZoneId): String {
         val t = Instant.ofEpochMilli(m.at).atZone(zone)
-        val said = if (m.unheard) VOICE else (if (m.voice) "$HEARD " else "") + scrub(m.text).replace(Regex("\\s*\\n\\s*"), " / ").take(LONGEST)
+        fun one(s: String) = scrub(s).replace(Regex("\\s*\\n\\s*"), " / ").take(LONGEST)
+        val said = when {
+            m.unheard -> VOICE
+            m.voice -> "$HEARD " + one(m.text)
+            m.visual -> listOf(if (isVideo(m.mime)) VIDEO else PICTURE, one(m.text), if (m.seen.isBlank()) "" else "($SEEN ${one(m.seen)})").filter { it.isNotEmpty() }.joinToString(" ")
+            else -> one(m.text)
+        }
         return "[%s %02d:%02d] %s: %s".format(java.util.Locale.ROOT, t.toLocalDate(), t.hour, t.minute, m.who, said)
     }
 
@@ -86,9 +107,9 @@ object People {
         val out = ArrayList<MutableList<Message>>()
         var size = CHUNK; var voices = 0
         for (m in messages) {
-            val n = line(m, zone).length + 6 + if (m.unheard) VOICE_ROOM else 0
-            if (size + n > CHUNK || (m.unheard && voices == VOICES)) { out += ArrayList<Message>(); size = 0; voices = 0 }
-            out.last() += m; size += n; if (m.unheard) voices++
+            val n = line(m, zone).length + 6 + if (m.unheard || m.unseen) VOICE_ROOM else 0
+            if (size + n > CHUNK || ((m.unheard || m.unseen) && voices == VOICES)) { out += ArrayList<Message>(); size = 0; voices = 0 }
+            out.last() += m; size += n; if (m.unheard || m.unseen) voices++
         }
         return out
     }
@@ -113,6 +134,14 @@ object People {
         else -> null
     }
 
+    /** The type Gemini knows a picture or a video by; null for what is not one, a sticker too. */
+    fun look(mime: String?): String? = when (val m = mime?.substringBefore(';')?.trim()?.lowercase()) {
+        "image/jpeg", "image/png", "image/heic", "image/heif", "video/mp4", "video/3gpp" -> m
+        "image/jpg" -> "image/jpeg"
+        else -> null
+    }
+    fun isVideo(mime: String?) = look(mime)?.startsWith("video/") == true
+
     /** What Gemini is asked, after the prompt of people.json. */
     fun request(p: Person, state: JSONObject?, portion: List<Message>, zone: ZoneId = ZoneId.systemDefault()): String {
         val items = items(state)
@@ -128,10 +157,15 @@ object People {
     /** A message as kept with a note. [Message.file] stays as `path` until [PeopleWorker] puts the recording in Drive. */
     private fun kept(m: Message) = JSONObject().put("at", m.at).put("who", m.who).put("text", scrub(m.text).take(1500)).apply {
         if (m.voice) { put("voice", true); if (m.file != null && audio(m.mime) != null) put("path", m.file).put("mime", audio(m.mime)) }
+        if (m.visual) {
+            put(if (isVideo(m.mime)) "video" else "image", true)
+            if (m.seen.isNotBlank()) put("seen", scrub(m.seen).take(1500))
+            if (m.file != null && !m.hidden) put("path", m.file).put("mime", look(m.mime))
+        }
         if (m.source.startsWith("g:")) put("group", true)
     }
 
-    /** The recordings of the notes that still have to go to Drive: the objects inside [state], to be changed in place. */
+    /** The recordings, pictures and videos of the notes that still have to go to Drive: the objects inside [state], to be changed in place. */
     fun recordings(state: JSONObject): List<JSONObject> =
         items(state).flatMap { i -> i.optJSONArray("from")?.let { a -> (0 until a.length()).map(a::getJSONObject) }.orEmpty() }.filter { it.has("path") }
 
@@ -173,9 +207,10 @@ object People {
         val last = portion.maxOf { it.at }
         for (i in kept) if (i.getString("id") in closed && isOpen(i, p)) i.put("closed", last)
         val known = kept.map { plain(it.getString("text")) }.toMutableSet()
-        val (heard, written) = portion.partition { it.voice }.let { (v, w) -> v.map { plain(scrub(it.text)) } to w.map { plain(scrub(it.text)) } }
+        val (heard, written) = portion.partition { it.voice }.let { (v, w) -> v.map { plain(scrub(it.words)) } to w.map { plain(scrub(it.words)) } }
         val fresh = ArrayList<JSONObject>()
-        val plains = portion.map { plain(scrub(it.text)) }
+        val used = HashSet<Int>()
+        val plains = portion.map { plain(scrub(it.words)) }
         answer.optJSONArray("new_items")?.let { a ->
             for (n in 0 until a.length()) {
                 val o = a.optJSONObject(n) ?: continue
@@ -189,7 +224,7 @@ object People {
                 // The messages it names, and always the one its quote is in.
                 val named = o.optJSONArray("from")?.let { f -> (0 until f.length()).map { f.optInt(it) - 1 } }.orEmpty().filter { it in portion.indices }
                 val quoted = if (found) plains.indices.filter { q in plains[it] }.let { w -> if (w.any { it in named }) emptyList() else w.take(1) } else emptyList()
-                val from = (quoted + named).distinct().take(SOURCES).sorted().map { kept(portion[it]) }
+                val from = (quoted + named).distinct().take(SOURCES).sorted().onEach(used::add).map { kept(portion[it]) }
                 fresh += JSONObject().put("id", now.toString(36) + "-" + n).put("type", if (o.optString("type") == "agreed") "agreed" else "open")
                     .put("text", text).put("who", o.optString("who").trim().take(60)).put("due", day(o.optString("due"))).put("date", day(o.optString("date")))
                     .put("quote", if (found) quote else "").apply { if (!found) put("unsure", true); if (voice) put("voice", true); if (from.isNotEmpty()) put("from", JSONArray(from)) }
@@ -199,7 +234,16 @@ object People {
         for ((source, ms) in portion.groupBy { it.source }) through.put(source, maxOf(through.optLong(source), ms.maxOf { it.at }))
         return JSONObject().put("v", FORM).put("person", p.id).put("at", now).put("last", maxOf(state?.optLong("last") ?: 0L, last)).put("through", through)
             .put("voice", (state?.optInt("voice") ?: 0) + portion.count { it.unheard })
-            .put("items", JSONArray(kept + fresh))
+            .put("items", JSONArray(kept + fresh)).put("passed", JSONArray(passed(state, portion, used, now)))
+    }
+
+    /** What others wrote lately that no note was taken from, without the files. One read again and noted now leaves the list. */
+    private fun passed(state: JSONObject?, portion: List<Message>, used: Set<Int>, now: Long): List<JSONObject> {
+        fun key(o: JSONObject) = listOf(o.getLong("at") / 1000, o.getString("who"), o.optString("text"))
+        val read = portion.map { key(kept(it)) }.toSet()
+        val before = state?.optJSONArray("passed")?.let { a -> (0 until a.length()).map(a::getJSONObject) }.orEmpty().filter { key(it) !in read }
+        val new = portion.filterIndexed { i, m -> i !in used && m.who != OWNER }.map { kept(it).apply { remove("path"); remove("mime"); put("text", optString("text").take(500)) } }
+        return (before + new).filter { it.getLong("at") >= now - PASSED_DAYS * 24L * 3600 * 1000 }.takeLast(PASSED)
     }
 
     private fun day(s: String): String = s.trim().takeIf { Regex("20\\d\\d-\\d\\d-\\d\\d").matches(it) }.orEmpty()

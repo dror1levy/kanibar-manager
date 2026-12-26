@@ -30,6 +30,11 @@ class GeminiTest {
         assertTrue(hear("""{"recordings":[{"number":1,"text":"א"}]}""", 2).exceptionOrNull() is Gemini.Unread)
     }
 
+    @Test fun looksAtEachPicture() {
+        val r = runBlocking { Gemini(ask, { _, _ -> good("""{"files":[{"number":1,"text":" רשימה ","private":true}]}""") }) {}.look(listOf("image/jpeg" to byteArrayOf(1))) }
+        assertEquals(listOf(Gemini.Seen("רשימה", true)), r)
+    }
+
     @Test fun readsAnAnswerInACodeFence() = assertFalse(read(good("```json\n{\"is_invoice\":false}\n```")).first.getOrThrow().getBoolean("is_invoice"))
 
     @Test fun waitsLongerEachTimeOn429() {
