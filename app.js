@@ -328,18 +328,26 @@ const dateOk = (d) => {
   return (!c.from || d.slice(0, 10) >= c.from) && (!c.to || d.slice(0, 10) <= c.to);
 };
 // The report to the accountant goes every two months: Jan-Feb, Mar-Apr ... Nov-Dec, each named by its first month
-// ('2026-11'). An invoice belongs to the report of the two months it was added in (inv.added: uploaded, scanned or
-// imported), unless the owner put it in another one by hand (inv.report, kept with the invoice in Drive); one with no
-// time of adding goes by its date. Nothing was reported before FIRST_REPORT, so what was added earlier goes into it.
+// ('2026-11'). An invoice belongs to the report of its document's date. One added when that report was already closed
+// goes into the report open at the time it was added. Nothing tells the app that a report was filed, so a report closes
+// REPORT_GRACE days after its two months end. The owner can put an invoice in another report by hand (inv.report, kept
+// with the invoice in Drive). Nothing was reported before FIRST_REPORT, so what is dated earlier goes into it.
 // The date itself never changes; one outside its report's two months is marked (outsideReport).
+// What was added before BY_DATE_SINCE went by the time of adding, and stays in the report it went into.
 const FIRST_REPORT = '2026-11';
+const REPORT_GRACE = 15 * 864e5;
+const BY_DATE_SINCE = Date.parse('2026-12-27');
 const bimonth = (d) => d.slice(0, 5) + String(Math.floor((+d.slice(5, 7) - 1) / 2) * 2 + 1).padStart(2, '0');
 const localMonth = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
 const autoReport = (inv) => {
-  const at = inv.added ? localMonth(inv.added) : /^\d{4}-\d\d/.test(inv.date ?? '') ? inv.date : null;
-  if (!at) return null;
-  const r = bimonth(at);
-  return r < FIRST_REPORT ? FIRST_REPORT : r;
+  const dated = /^\d{4}-\d\d/.test(inv.date ?? '') ? bimonth(inv.date) : null;
+  let r = dated;
+  if (inv.added) {
+    const addedIn = bimonth(localMonth(inv.added)), open = bimonth(localMonth(inv.added - REPORT_GRACE)), next = shiftReport(addedIn, 1);
+    // A date far ahead is a misread one: no later than the report after the one it was added in.
+    r = inv.added < BY_DATE_SINCE ? addedIn : !dated || dated < open ? open : dated > next ? next : dated;
+  }
+  return r && r < FIRST_REPORT ? FIRST_REPORT : r;
 };
 const reportOf = (inv) => inv.report || autoReport(inv);
 const outsideReport = (inv) => { const r = reportOf(inv); return !!r && /^\d{4}-\d\d/.test(inv.date ?? '') && bimonth(inv.date) !== r; };
@@ -354,7 +362,7 @@ const shiftReport = (r, n) => { const d = new Date(+r.slice(0, 4), +r.slice(5, 7
 const reportName = (r) => `${MONTHS_FULL[+r.slice(5, 7) - 1]}-${MONTHS_FULL[+r.slice(5, 7)]} ${r.slice(0, 4)}`;
 // The report being prepared: the one two weeks ago was in, so in the first half of the month after a report ends
 // (when it is filed) it is still that one.
-const currentReport = () => { const r = bimonth(new Date(Date.now() - 15 * 864e5).toISOString()); return r < FIRST_REPORT ? FIRST_REPORT : r; };
+const currentReport = () => { const r = bimonth(localMonth(Date.now() - REPORT_GRACE)); return r < FIRST_REPORT ? FIRST_REPORT : r; };
 // The invoices tab, its other sub-tabs and the summary go by report (ui.rep: a report, or 'all'); the other tabs by year
 // and month. What waits, is not counted or was deleted has a pick of its own (ui.asideRep), at first every report, so
 // that a document waiting in another report is not missed.
@@ -1172,8 +1180,8 @@ function viewer() {
     h('div', { class: 'vi-check-list' }, (cur.checks ?? []).map((c) => h('span', { class: 'ck-chip ' + (c.ok ? 'ok' : c.must ? 'bad' : 'soft'), title: c.ok ? 'תקין' : c.why ?? 'חסר' },
       c.ok ? '✓ ' : c.must ? '✗ ' : '! ', c.name)))) : null;
   const row = (label, ...value) => [h('dt', {}, label), h('dd', {}, ...value)];
-  // The two-month report the invoice goes in: the one it was added in, or another one the owner picks. Its date stays.
-  const auto = autoReport(stored), how = stored.added ? 'לפי זמן ההעלאה' : 'לפי התאריך';
+  // The two-month report the invoice goes in: the one of its date (or the open one, when added late), or one the owner picks. Its date stays.
+  const auto = autoReport(stored), how = stored.added && !(stored.date && bimonth(stored.date) === auto) ? 'לפי מועד ההוספה' : 'לפי תאריך המסמך';
   const reportSelect = h('select', { title: 'באיזה דיווח דו-חודשי לרואה החשבון החשבונית נכללת. התאריך שלה לא משתנה.',
     onchange: (e) => { if (e.target.value) stored.report = e.target.value; else delete stored.report; save(); render(); } },
     h('option', { value: '', selected: !stored.report }, auto ? `${how} (${reportName(auto)})` : how),
@@ -3708,7 +3716,8 @@ function table(rows, aside = null) {
 function reportTag(i) {
   if (!outsideReport(i)) return null;
   const r = reportOf(i);
-  const why = i.report ? 'הועברה ידנית לדיווח הזה.' : i.added ? 'נכנסה לדיווח של התקופה שבה הועלתה.' : 'תאריך מלפני הדיווח הראשון, ולכן בדיווח הראשון.';
+  const why = i.report ? 'הועברה ידנית לדיווח הזה.' : r === FIRST_REPORT && bimonth(i.date) < r ? 'תאריך מלפני הדיווח הראשון, ולכן בדיווח הראשון.'
+    : bimonth(i.date) < r ? 'נוספה אחרי שהדיווח של התאריך שלה נסגר, ולכן בדיווח שהיה פתוח כשנוספה.' : 'נכנסה לדיווח לפי מועד ההוספה.';
   return h('span', { class: 'tag report-tag', title: `התאריך של החשבונית מחוץ לתקופת הדיווח שהיא משויכת אליו. ${why}` },
     `מחוץ לתקופה · דיווח ${MONTHS[+r.slice(5, 7) - 1]}-${MONTHS[+r.slice(5, 7)]}`);
 }
