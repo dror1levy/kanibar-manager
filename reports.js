@@ -3,7 +3,7 @@
 import { ASIDE_TABS, familyOf, FEES, MONTHS_FULL, REPORT_TABS } from './const.js';
 import { fmtDate } from './dom.js';
 import { view } from './invoices.js';
-import { ui } from './state.js';
+import { data, ui } from './state.js';
 
 // The list filters: each a set of values picked (empty: all of them; '-' alone: none); ui.f[key].
 export const picked = (k) => ui.f?.[k] ?? [];
@@ -21,8 +21,9 @@ export const dateOk = (d) => {
 };
 // The report to the accountant goes every two months: Jan-Feb, Mar-Apr ... Nov-Dec, each named by its first month
 // ('2026-11'). An invoice belongs to the report of its document's date. One added when that report was already closed
-// goes into the report open at the time it was added. Nothing tells the app that a report was filed, so a report closes
-// REPORT_GRACE days after its two months end. The owner can put an invoice in another report by hand (inv.report, kept
+// goes into the report open at the time it was added. A report closes when the owner marks it as filed
+// (data.reports[r].filed, the time), or by itself REPORT_GRACE days after its two months end, whichever is first, so
+// marking one never moves an invoice that is already in it. The owner can put an invoice in another report by hand (inv.report, kept
 // with the invoice in Drive). Nothing was reported before FIRST_REPORT, so what is dated earlier goes into it.
 // The date itself never changes; one outside its report's two months is marked (outsideReport).
 // What was added before BY_DATE_SINCE went by the time of adding, and stays in the report it went into.
@@ -31,15 +32,18 @@ const REPORT_GRACE = 15 * 864e5;
 const BY_DATE_SINCE = Date.parse('2026-12-27');
 export const bimonth = (d) => d.slice(0, 5) + String(Math.floor((+d.slice(5, 7) - 1) / 2) * 2 + 1).padStart(2, '0');
 const localMonth = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+export const filedAt = (r) => data.reports?.[r]?.filed ?? null;
+const closesAt = (r) => Math.min(filedAt(r) ?? Infinity, new Date(+r.slice(0, 4), +r.slice(5, 7) + 1, 1).getTime() + REPORT_GRACE);
+/** The first report from r on that is still open at the time t. */
+const openFrom = (r, t) => { if (r < FIRST_REPORT) r = FIRST_REPORT; while (closesAt(r) <= t) r = shiftReport(r, 1); return r; };
+/** A report can be marked as filed once its two months have begun. */
+export const canFile = (r) => r <= bimonth(localMonth(Date.now()));
 export const autoReport = (inv) => {
   const dated = /^\d{4}-\d\d/.test(inv.date ?? '') ? bimonth(inv.date) : null;
-  let r = dated;
-  if (inv.added) {
-    const addedIn = bimonth(localMonth(inv.added)), open = bimonth(localMonth(inv.added - REPORT_GRACE)), next = shiftReport(addedIn, 1);
-    // A date far ahead is a misread one: no later than the report after the one it was added in.
-    r = inv.added < BY_DATE_SINCE ? addedIn : !dated || dated < open ? open : dated > next ? next : dated;
-  }
-  return r && r < FIRST_REPORT ? FIRST_REPORT : r;
+  if (!inv.added) return dated && dated < FIRST_REPORT ? FIRST_REPORT : dated;
+  const addedIn = bimonth(localMonth(inv.added)), next = shiftReport(addedIn, 1);
+  // A date far ahead is a misread one: no later than the report after the one it was added in.
+  return openFrom(inv.added < BY_DATE_SINCE ? addedIn : !dated ? FIRST_REPORT : dated > next ? next : dated, inv.added);
 };
 export const reportOf = (inv) => inv.report || autoReport(inv);
 export const outsideReport = (inv) => { const r = reportOf(inv); return !!r && /^\d{4}-\d\d/.test(inv.date ?? '') && bimonth(inv.date) !== r; };
@@ -52,9 +56,9 @@ export function outsideNote(since) {
 }
 export const shiftReport = (r, n) => { const d = new Date(+r.slice(0, 4), +r.slice(5, 7) - 1 + 2 * n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
 export const reportName = (r) => `${MONTHS_FULL[+r.slice(5, 7) - 1]}-${MONTHS_FULL[+r.slice(5, 7)]} ${r.slice(0, 4)}`;
-// The report being prepared: the one two weeks ago was in, so in the first half of the month after a report ends
-// (when it is filed) it is still that one.
-export const currentReport = () => { const r = bimonth(localMonth(Date.now() - REPORT_GRACE)); return r < FIRST_REPORT ? FIRST_REPORT : r; };
+// The report being prepared: the first that is not closed, so in the first half of the month after a report ends it is
+// still that one, until it is marked as filed.
+export const currentReport = () => openFrom(FIRST_REPORT, Date.now());
 export const shownReport = () => ASIDE_TABS.includes(ui.tab) ? ui.asideRep ?? 'all' : ui.rep ?? currentReport();
 export const inPeriod = (inv) => REPORT_TABS.includes(ui.tab) ? shownReport() === 'all' || reportOf(inv) === shownReport()
   : dateOk(ui.tab === 'income' ? inv.periodEnd || inv.date : inv.date);
