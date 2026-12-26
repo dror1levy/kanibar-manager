@@ -101,7 +101,7 @@ class WhatsAppActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val brand = colorResource(R.color.brand)
-            MaterialTheme(lightColorScheme(primary = brand, primaryContainer = Color(0xFFF7E3D9), onPrimaryContainer = Color(0xFF4A1D0A), background = colorResource(R.color.page), surface = Color.White, secondary = brand)) {
+            MaterialTheme(lightColorScheme(primary = brand, primaryContainer = Color(0xFFFFEFB0), onPrimaryContainer = Color(0xFF17151F), background = colorResource(R.color.page), surface = Color.White, secondary = brand)) {
                 // Hebrew only, whatever the phone's language.
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     WhatsAppScreen(onBack = ::finish, onSite = { sent -> startActivity(siteIntent(this, sent)); finish() })
