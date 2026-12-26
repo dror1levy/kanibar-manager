@@ -49,7 +49,7 @@ object WhatsAppSender {
                 val file = wa.file(f)
                 val sha = sha256(file)
                 if (sha in there) known++ else {
-                    val about = JSONObject().put("at", f.at).put("sender", names[f.phone] ?: "+${f.phone}").put("group", f.group ?: JSONObject.NULL)
+                    val about = JSONObject().put("at", f.at).put("sender", senderName(context, names, f.phone) ?: JSONObject.NULL).put("group", f.group ?: JSONObject.NULL)
                     call { it.send(file, withExtension(f.name, f.mime), f.mime, folder, sha, about) }
                     there += sha
                     sent++
@@ -65,6 +65,10 @@ object WhatsAppSender {
         }
         return Result(sent, known, failed, error)
     }
+
+    /** Who sent a file, as written to the owner: the contact's name, "me", the number, or null when not known. */
+    fun senderName(context: Context, names: Map<String, String>, phone: String): String? =
+        names[phone] ?: when (phone) { WaBackup.ME -> context.getString(R.string.wa_me); "" -> null; else -> "+$phone" }
 
     /** The site tells a file's kind by its name (whatsapp.js), and WhatsApp may keep one without an extension. */
     fun withExtension(name: String, mime: String): String {

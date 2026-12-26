@@ -81,6 +81,10 @@ a site cannot do: reading WhatsApp's backup, every morning too. The reader was b
   decrypted with the owner's 64-digit key (kept only in the phone, sealed by its keystore). Only PDFs and
   pictures sent by the contacts picked, to the owner or in groups; the owner's own messages are not read. The
   decrypted database is deleted right after.
+- **Groups** (owner, 2026-12-26: a partner puts purchase invoices in a shared group): chosen from the list in the
+  backup's full copy (`listGroups`). From a chosen group every PDF and picture is read, whoever sent it, the owner
+  too. A switch on each group also sends its pictures by themselves, only those that came after it was turned on
+  (`picturesSince`, `WaBackup.goesByItself`).
 - **The morning run** (`WhatsAppDailyWorker`, about 8:00): sends new PDFs from the last 60 days. Pictures are
   only announced, and picked by hand in the WhatsApp screen (`WhatsAppActivity`).
 - **Handing over**: files go to the site's Drive folder with `role=wa-inbox`, `sha256`, and who/when/group as JSON

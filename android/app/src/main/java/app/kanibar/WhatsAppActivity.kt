@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -90,7 +92,7 @@ fun siteIntent(context: Context): Intent =
     Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(R.string.site_url) + "&wa=1"))
         .setClassName(context, "com.google.androidbrowserhelper.trusted.LauncherActivity")
 
-/** Invoices from chosen WhatsApp contacts: setting up, reading the backup, choosing files and sending them to the site. */
+/** Invoices from chosen WhatsApp contacts and groups: setting up, reading the backup, choosing files and sending them to the site. */
 class WhatsAppActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,6 +125,10 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
     /** Null until it is known. */
     var signedIn by remember { mutableStateOf<Boolean?>(null) }
     var contacts by remember { mutableStateOf(wa.contacts) }
+    var groups by remember { mutableStateOf(wa.groups) }
+    /** The groups to choose from, while the list is open. */
+    var groupList by remember { mutableStateOf<List<WhatsAppBackup.Group>?>(null) }
+    val anyChosen = contacts.isNotEmpty() || groups.isNotEmpty()
     var summary by remember { mutableStateOf<WhatsAppBackup.Summary?>(null) }
     var backupAt by remember { mutableStateOf<Long?>(null) }
     var handled by remember { mutableStateOf(wa.handled()) }
@@ -167,7 +173,7 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
     val addText = stringResource(R.string.wa_reading_add)
     val readingText = stringResource(R.string.wa_reading)
     fun read() {
-        if (busy != null || contacts.isEmpty()) return
+        if (busy != null || !anyChosen) return
         busy = readingText; error = null; said = null
         val before = summary?.files?.map { it.path }?.toSet()
         scope.launch {
@@ -182,6 +188,15 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
                     else -> context.getString(R.string.wa_result_new, fresh)
                 }
             }.onFailure { error = WhatsAppDailyWorker.errorText(context, it) }
+        }
+    }
+    fun openGroups() {
+        if (busy != null) return
+        busy = context.getString(R.string.wa_groups_reading); error = null; said = null
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { wa.listGroups() } }
+            busy = null
+            r.onSuccess { groupList = it }.onFailure { error = WhatsAppDailyWorker.errorText(context, it) }
         }
     }
     fun send(take: List<WhatsAppBackup.WaFile>, skip: List<String>) {
@@ -214,12 +229,13 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
         },
     ) { inner ->
         val names = contacts.associate { it.phone to it.name }
-        val all = summary?.files.orEmpty().filter { it.phone in names && it.at >= WhatsAppDailyWorker.since() }
+        val picturesSince = groups.associate { it.jid to it.picturesSince }
+        val all = summary?.files.orEmpty().filter { (it.phone in names || it.groupJid in picturesSince) && it.at >= WhatsAppDailyWorker.since() }
         val shown = if (showAll) all else all.filter { it.path !in handled }
-        // PDFs are taken at first, pictures and files dealt with before are not.
-        var off by remember(shown) { mutableStateOf(shown.filter { it.mime != WhatsAppDailyWorker.PDF || it.path in handled }.map { it.path }.toSet()) }
+        // What the morning run would send is taken at first; other pictures and files dealt with before are not.
+        var off by remember(shown) { mutableStateOf(shown.filter { !WaBackup.goesByItself(it.mime, it.at, picturesSince[it.groupJid] ?: 0L) || it.path in handled }.map { it.path }.toSet()) }
         val present = remember(shown) { shown.filter { wa.file(it).exists() }.map { it.path }.toSet() }
-        val ready = canRead && hasKey && signedIn == true && contacts.isNotEmpty()
+        val ready = canRead && hasKey && signedIn == true && anyChosen
 
         LazyColumn(Modifier.padding(inner).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
@@ -257,14 +273,14 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
                 }
             }
 
-            if (canRead && hasKey && contacts.isNotEmpty()) item {
+            if (canRead && hasKey && anyChosen) item {
                 Section(stringResource(R.string.wa_backup_title)) {
                     val b = backupAt; val s = summary
                     if (!loaded) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
                         Text(if (b != null) stringResource(R.string.wa_backup_at, timeText(b)) else stringResource(R.string.wa_no_backup), style = MaterialTheme.typography.bodyMedium)
                         s?.let { Hint(stringResource(R.string.wa_read_at, timeText(it.readAt))) }
                         val note = when {
-                            s == null || contacts.any { it.phone !in s.phones } -> R.string.wa_stale
+                            s == null || contacts.any { it.phone !in s.phones } || groups.any { it.jid !in s.groups } -> R.string.wa_stale
                             b != null && b > s.backupAt -> R.string.wa_newer_backup
                             else -> null
                         }
@@ -304,7 +320,7 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
                         Checkbox(checked = there && f.path !in off, enabled = there, onCheckedChange = { toggle() })
                         Column(Modifier.weight(1f)) {
                             Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                            Hint(listOfNotNull(state, names[f.phone], f.group, dayText(f.at), if (there) null else stringResource(R.string.wa_file_missing)).joinToString(" · "))
+                            Hint(listOfNotNull(state, WhatsAppSender.senderName(context, names, f.phone)?.let { if (it.startsWith("+")) ltr(it) else it }, f.group, dayText(f.at), if (there) null else stringResource(R.string.wa_file_missing)).joinToString(" · "))
                         }
                         if (there) Thumb(wa.file(f), f.mime) { viewing = f }
                     }
@@ -317,6 +333,7 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
             }
 
             item { Contacts(contacts) { contacts = it; wa.contacts = it } }
+            item { Groups(groups, canAdd = canRead && hasKey && busy == null, onAdd = ::openGroups) { groups = it; wa.groups = it } }
             item {
                 val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
                 LaunchedEffect(ready) { if (ready && auto && Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
@@ -337,6 +354,10 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: () -> Unit) {
             }
             item { Box(Modifier.size(24.dp)) }
         }
+    }
+
+    groupList?.let { list ->
+        GroupPicker(list.filter { g -> groups.none { it.jid == g.jid } }, onClose = { groupList = null }) { g -> groups = groups + g; wa.groups = groups; groupList = null }
     }
 
     viewing?.let { f ->
@@ -388,6 +409,47 @@ private fun Contacts(contacts: List<WhatsAppBackup.Contact>, onChange: (List<Wha
         OutlinedButton(onClick = { pick.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.wa_contact_add)) }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
     }
+}
+
+/** The groups whose files are read, whoever sent them, each with its switch for sending pictures too. */
+@Composable
+private fun Groups(groups: List<WhatsAppBackup.Group>, canAdd: Boolean, onAdd: () -> Unit, onChange: (List<WhatsAppBackup.Group>) -> Unit) {
+    Section(stringResource(R.string.wa_groups_title)) {
+        Hint(stringResource(R.string.wa_groups_hint))
+        if (groups.isEmpty()) Text(stringResource(R.string.wa_groups_none), style = MaterialTheme.typography.bodyMedium)
+        for (g in groups) Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(g.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                IconButton(onClick = { onChange(groups - g) }) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.wa_contact_remove)) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Hint(stringResource(R.string.wa_group_pictures)) }
+                // Only pictures from now on: those already there would all be read at once.
+                Switch(checked = g.picturesSince > 0, onCheckedChange = { on -> onChange(groups.map { if (it.jid == g.jid) it.copy(picturesSince = if (on) System.currentTimeMillis() else 0L) else it }) })
+            }
+        }
+        OutlinedButton(onClick = onAdd, enabled = canAdd, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.wa_group_add)) }
+    }
+}
+
+@Composable
+private fun GroupPicker(list: List<WhatsAppBackup.Group>, onClose: () -> Unit, onPick: (WhatsAppBackup.Group) -> Unit) {
+    var search by remember { mutableStateOf("") }
+    val shown = list.filter { it.name.contains(search.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
+        title = { Text(stringResource(R.string.wa_group_add)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(search, { search = it }, label = { Text(stringResource(R.string.wa_group_search)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (shown.isEmpty()) Hint(stringResource(R.string.wa_group_not_found))
+                LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                    items(shown, key = { it.jid }) { g -> Text(g.name, Modifier.fillMaxWidth().clickable { onPick(g) }.padding(vertical = 14.dp), style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
+        },
+    )
 }
 
 /** A few pictures made at a time, so a long list does not choke the phone. */

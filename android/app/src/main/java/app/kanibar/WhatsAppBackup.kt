@@ -17,11 +17,12 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Invoices from chosen WhatsApp contacts (owner, 2026-12-15), read from WhatsApp's own encrypted
+ * Invoices from chosen WhatsApp contacts (owner, 2026-12-15) and groups (2026-12-26), read from WhatsApp's own encrypted
  * backup on the phone, which says who sent each file. Rules in [WaBackup].
  *
  * The owner picks the contacts first (from the phone's contacts, one at a time); only the PDFs and
  * pictures those contacts sent are kept (when, who, where the file is), nothing of anyone else.
+ * From a chosen group everyone's are kept, the owner's own too.
  * The decrypted database, with every chat's messages, is deleted as soon as it was read. The
  * 64-digit key stays in the phone, sealed by the Android keystore.
  */
@@ -29,13 +30,18 @@ class WhatsAppBackup(private val context: Context) {
 
     /** A contact chosen by the owner: [phone] as WhatsApp keeps it (digits with the country code). */
     data class Contact(val name: String, val phone: String)
-    /** A file [phone] sent, in a chat with the owner or in [group]. */
-    data class WaFile(val phone: String, val group: String?, val at: Long, val path: String, val mime: String, val name: String, val size: Long)
+    /** A group chosen by the owner. [picturesSince]: its pictures from then on are sent by themselves; 0 when they are not. */
+    data class Group(val jid: String, val name: String, val picturesSince: Long = 0)
     /**
-     * What was read: for the contacts [phones] at the time. [missed]: the times of nightly additions
+     * A file [phone] sent, in a chat with the owner or in [group] ([groupJid]). In a chosen group [phone]
+     * may be [WaBackup.ME], or empty when the number is not known.
+     */
+    data class WaFile(val phone: String, val group: String?, val at: Long, val path: String, val mime: String, val name: String, val size: Long, val groupJid: String? = null)
+    /**
+     * What was read: for the contacts [phones] and the groups [groups] (jids) at the time. [missed]: the times of nightly additions
      * that could not be read (their files are not in [files]).
      */
-    data class Summary(val backupAt: Long, val readAt: Long, val phones: Set<String>, val files: List<WaFile>, val missed: List<Long> = emptyList())
+    data class Summary(val backupAt: Long, val readAt: Long, val phones: Set<String>, val files: List<WaFile>, val missed: List<Long> = emptyList(), val groups: Set<String> = emptySet())
 
     private val prefs = context.getSharedPreferences("whatsapp", Context.MODE_PRIVATE)
     private val summaryFile get() = File(context.filesDir, "whatsapp.json")
@@ -97,6 +103,14 @@ class WhatsAppBackup(private val context: Context) {
             prefs.edit().putString("contacts", JSONArray(v.map { JSONObject().put("name", it.name).put("phone", it.phone) }).toString()).apply()
         }
 
+    var groups: List<Group>
+        get() = runCatching {
+            JSONArray(prefs.getString("groups", "[]")).let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o -> Group(o.getString("jid"), o.getString("name"), o.optLong("picturesSince")) } } }
+        }.getOrDefault(emptyList())
+        set(v) {
+            prefs.edit().putString("groups", JSONArray(v.map { JSONObject().put("jid", it.jid).put("name", it.name).put("picturesSince", it.picturesSince) }).toString()).apply()
+        }
+
     // --- what the owner already did with each file ------------------------------------------------
 
     /**
@@ -146,9 +160,30 @@ class WhatsAppBackup(private val context: Context) {
      */
     fun read(progress: (step: Int, of: Int) -> Unit = { _, _ -> }): Summary = synchronized(LOCK) { readNow(progress) }
 
+    /**
+     * The groups in the backup's full copy, the last used first (to choose from; not kept). A group
+     * opened since that copy was made is not there yet.
+     */
+    fun listGroups(): List<Group> = synchronized(LOCK) {
+        val root = root()
+        val (full, _) = backupFiles() ?: throw IllegalStateException("no backup")
+        val work = File(context.cacheDir, "wa").apply { deleteRecursively(); mkdirs() }
+        try {
+            openDb(full, root, work) { db ->
+                val order = if ("sort_timestamp" in columns(db, "chat")) "c.sort_timestamp DESC" else "c._id DESC"
+                db.rawQuery("SELECT j.raw_string, c.subject FROM chat c JOIN jid j ON j._id = c.jid_row_id WHERE j.raw_string LIKE '%@g.us' AND c.subject IS NOT NULL ORDER BY $order", null).use { c ->
+                    buildList { while (c.moveToNext()) c.getString(1).trim().ifBlank { null }?.let { add(Group(c.getString(0), it)) } }
+                }.distinctBy { it.jid }
+            }
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
     private fun readNow(progress: (step: Int, of: Int) -> Unit): Summary {
         val people = contacts
-        if (people.isEmpty()) throw IllegalStateException("no contacts")
+        val chosen = groups.map { it.jid }.toSet()
+        if (people.isEmpty() && chosen.isEmpty()) throw IllegalStateException("nothing chosen")
         val root = root()
         val (full, adds) = backupFiles() ?: throw IllegalStateException("no backup")
         val work = File(context.cacheDir, "wa").apply { deleteRecursively(); mkdirs() }
@@ -161,15 +196,15 @@ class WhatsAppBackup(private val context: Context) {
                 progress(i + 1, adds.size + 1)
                 // The full copy must open; a nightly addition that does not is left out, and said.
                 val read = runCatching {
-                    if (f == full) openDb(f, root, work) { media(it, since, people, known) }
-                    else additions(f, root, work, since, known)
+                    if (f == full) openDb(f, root, work) { media(it, since, people, chosen, known) }
+                    else additions(f, root, work, since, chosen, known)
                 }
                 if (f == full) read.getOrThrow()
                 read.onFailure { android.util.Log.w(TAG, "${f.name} not read", it); missed += f.lastModified() }
                 read.getOrNull()?.forEach { files[it.path] = it }
             }
             val newest = maxOf(full.lastModified(), adds.maxOfOrNull { it.lastModified() } ?: 0L)
-            val summary = Summary(newest, System.currentTimeMillis(), people.map { it.phone }.toSet(), files.values.sortedByDescending { it.at }, missed)
+            val summary = Summary(newest, System.currentTimeMillis(), people.map { it.phone }.toSet(), files.values.sortedByDescending { it.at }, missed, chosen)
             summaryFile.writeText(toJson(summary).toString())
             return summary
         } finally {
@@ -194,7 +229,7 @@ class WhatsAppBackup(private val context: Context) {
      * of changed rows, and messages.bin with the new messages ([WaBackup.incrementMessages]). The
      * files [Known]'s contacts sent are taken from the messages; who is who comes from the full copy.
      */
-    private fun additions(file: File, root: ByteArray, work: File, since: Long, known: Known): List<WaFile> {
+    private fun additions(file: File, root: ByteArray, work: File, since: Long, chosen: Set<String>, known: Known): List<WaFile> {
         val plain = File(work, "addition")
         try {
             decryptTo(file, root, plain)
@@ -205,17 +240,18 @@ class WhatsAppBackup(private val context: Context) {
             val messages = WaBackup.incrementMessages(bin)
             val out = ArrayList<WaFile>()
             for (m in messages) {
-                if (m.fromMe || m.at < since || m.path == null) continue
+                if (m.at < since || m.path == null) continue
                 val mime = m.mime ?: continue
                 if (mime != "application/pdf" && mime !in setOf("image/jpeg", "image/png", "image/heic")) continue
                 val sender = m.sender?.let(known.jids::get)
                 val inChat = known.jids[m.chat]
-                val phone = sender ?: inChat ?: continue
-                val group = if (inChat == null) known.groups[m.chat] else null
+                val phone = WaBackup.from(m.fromMe, sender ?: inChat, m.chat in chosen, m.sender?.let(known::phone)) ?: continue
+                val inGroup = m.chat.endsWith("@g.us")
+                val group = if (inGroup) known.groups[m.chat] else null
                 val size = runCatching { file(WaFile(phone, null, 0, m.path, mime, "", 0)).length() }.getOrDefault(0L)
-                out += WaFile(phone, group, m.at, m.path, mime, m.name?.ifBlank { null } ?: m.path.substringAfterLast('/'), size)
+                out += WaFile(phone, group, m.at, m.path, mime, m.name?.ifBlank { null } ?: m.path.substringAfterLast('/'), size, if (inGroup) m.chat else null)
             }
-            android.util.Log.i(TAG, "${file.name}: ${messages.size} messages, ${messages.count { it.mime != null }} with a file, ${out.size} from the contacts")
+            android.util.Log.i(TAG, "${file.name}: ${messages.size} messages, ${messages.count { it.mime != null }} with a file, ${out.size} from those chosen")
             return out
         } finally {
             plain.delete()
@@ -231,20 +267,24 @@ class WhatsAppBackup(private val context: Context) {
      * Who is who, gathered from the full copy and kept for the nightly additions, which name people
      * and chats by their jid text: jid row -> phone of a chosen contact, chat row -> (its jid row,
      * its name), jid text -> phone ("…@s.whatsapp.net" and "…@lid"), group jid text -> its name.
+     * [lids]: hidden id -> phone of everyone, only while groups are chosen (to say who sent a file).
      */
     private class Known {
         val ids = HashMap<Long, String>()
         val chats = HashMap<Long, Pair<Long, String?>>()
         val jids = HashMap<String, String>()
         val groups = HashMap<String, String>()
+        val lids = HashMap<String, String>()
+        fun phone(jid: String): String? = WaBackup.phoneOf(jid) ?: lids[jid]
     }
 
     /**
-     * The PDFs and pictures [people] sent since [since], in their chat with the owner or in a group.
+     * The PDFs and pictures [people] sent since [since], in their chat with the owner or in a group,
+     * and everyone's in the [chosen] groups.
      * WhatsApp now often knows a person by a hidden id ("…@lid") instead of the number; jid_map
      * ties it to the number, so both count as that person. Tables missing in [db] are skipped.
      */
-    private fun media(db: SQLiteDatabase, since: Long, people: List<Contact>, known: Known): List<WaFile> {
+    private fun media(db: SQLiteDatabase, since: Long, people: List<Contact>, chosen: Set<String>, known: Known): List<WaFile> {
         val tables = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
         val byJid = people.associate { "${it.phone}@s.whatsapp.net" to it.phone }
         val ids = known.ids
@@ -275,14 +315,30 @@ class WhatsAppBackup(private val context: Context) {
                 while (c.moveToNext()) c.getString(0)?.let { jid -> c.getString(1)?.trim()?.ifBlank { null }?.let { known.groups[jid] = it } }
             }
         }
-        if (ids.isEmpty() || "message" !in tables || "message_media" !in tables) return emptyList()
+        // The chosen groups: chat row -> group jid.
+        val groupChats = HashMap<Long, String>()
+        if (chosen.isNotEmpty() && "jid" in tables && "chat" in tables) {
+            db.rawQuery("SELECT c._id, j.raw_string FROM chat c JOIN jid j ON j._id = c.jid_row_id WHERE j.raw_string LIKE '%@g.us'", null).use { c ->
+                while (c.moveToNext()) if (c.getString(1) in chosen) groupChats[c.getLong(0)] = c.getString(1)
+            }
+            if ("jid_map" in tables && columns(db, "jid_map").containsAll(listOf("lid_row_id", "jid_row_id"))) {
+                db.rawQuery("SELECT l.raw_string, p.raw_string FROM jid_map m JOIN jid l ON l._id = m.lid_row_id JOIN jid p ON p._id = m.jid_row_id", null).use { c ->
+                    while (c.moveToNext()) { val phone = c.getString(1)?.let(WaBackup::phoneOf) ?: continue; c.getString(0)?.let { known.lids[it] = phone } }
+                }
+            }
+        }
+        val senders = HashMap<Long, String?>()
+        fun senderPhone(row: Long): String? = senders.getOrPut(row) {
+            db.rawQuery("SELECT raw_string FROM jid WHERE _id = $row", null).use { c -> if (c.moveToFirst()) c.getString(0)?.let(known::phone) else null }
+        }
+        if ((ids.isEmpty() && groupChats.isEmpty()) || "message" !in tables || "message_media" !in tables) return emptyList()
         val mm = columns(db, "message_media")
         val nameCol = if ("media_name" in mm) "mm.media_name" else "NULL"
         val sql = """
-            SELECT m.chat_row_id, m.sender_jid_row_id, m.timestamp, mm.file_path, mm.mime_type, $nameCol, mm.file_size
+            SELECT m.chat_row_id, m.sender_jid_row_id, m.timestamp, mm.file_path, mm.mime_type, $nameCol, mm.file_size, m.from_me
             FROM message m
             JOIN message_media mm ON mm.message_row_id = m._id
-            WHERE m.from_me = 0 AND m.timestamp >= ? AND mm.file_path IS NOT NULL
+            WHERE (m.from_me = 0 OR m.chat_row_id IN (${groupChats.keys.joinToString()})) AND m.timestamp >= ? AND mm.file_path IS NOT NULL
               AND (mm.mime_type = 'application/pdf' OR mm.mime_type IN ('image/jpeg', 'image/png', 'image/heic'))
             ORDER BY m.timestamp DESC
         """.trimIndent()
@@ -292,11 +348,13 @@ class WhatsAppBackup(private val context: Context) {
                 val chat = known.chats[c.getLong(0)]
                 val sender = if (c.isNull(1)) null else ids[c.getLong(1)]
                 val inChat = chat?.first?.let(ids::get)
-                val phone = sender ?: inChat ?: continue
+                val fromMe = c.getInt(7) == 1
+                val groupJid = groupChats[c.getLong(0)]
+                val phone = WaBackup.from(fromMe, sender ?: inChat, groupJid != null, if (groupJid == null || fromMe || c.isNull(1)) null else senderPhone(c.getLong(1))) ?: continue
                 // A group's name only when it came in a group (a chat with the person has none).
                 val group = if (inChat == null) chat?.second?.trim()?.ifBlank { null } else null
                 val path = c.getString(3)
-                out += WaFile(phone, group, c.getLong(2), path, c.getString(4).orEmpty(), c.getString(5)?.ifBlank { null } ?: path.substringAfterLast('/'), c.getLong(6))
+                out += WaFile(phone, group, c.getLong(2), path, c.getString(4).orEmpty(), c.getString(5)?.ifBlank { null } ?: path.substringAfterLast('/'), c.getLong(6), groupJid)
             }
         }
         return out
@@ -309,22 +367,23 @@ class WhatsAppBackup(private val context: Context) {
     fun file(f: WaFile): File = if (f.path.startsWith("/")) File(f.path) else File(folder, f.path)
 
     private fun toJson(s: Summary) = JSONObject()
-        .put("form", 2)
+        .put("form", 3)
         .put("backupAt", s.backupAt).put("readAt", s.readAt)
         .put("phones", JSONArray(s.phones.toList()))
-        .put("missed", JSONArray(s.missed))
+        .put("missed", JSONArray(s.missed)).put("groups", JSONArray(s.groups.toList()))
         .put("files", JSONArray(s.files.map {
-            JSONObject().put("phone", it.phone).put("group", it.group ?: JSONObject.NULL).put("at", it.at).put("path", it.path).put("mime", it.mime).put("name", it.name).put("size", it.size)
+            JSONObject().put("phone", it.phone).put("group", it.group ?: JSONObject.NULL).put("groupJid", it.groupJid ?: JSONObject.NULL).put("at", it.at).put("path", it.path).put("mime", it.mime).put("name", it.name).put("size", it.size)
         }))
 
     private fun fromJson(o: JSONObject): Summary {
-        if (o.optInt("form") != 2) throw IllegalStateException("old form")
+        if (o.optInt("form") != 3) throw IllegalStateException("old form")
         fun arr(k: String) = o.getJSONArray(k).let { a -> (0 until a.length()).map(a::getJSONObject) }
         val phones = o.getJSONArray("phones").let { a -> (0 until a.length()).map(a::getString).toSet() }
         return Summary(
             o.getLong("backupAt"), o.getLong("readAt"), phones,
-            arr("files").map { WaFile(it.getString("phone"), if (it.isNull("group")) null else it.getString("group"), it.getLong("at"), it.getString("path"), it.getString("mime"), it.getString("name"), it.getLong("size")) },
+            arr("files").map { WaFile(it.getString("phone"), if (it.isNull("group")) null else it.getString("group"), it.getLong("at"), it.getString("path"), it.getString("mime"), it.getString("name"), it.getLong("size"), if (it.isNull("groupJid")) null else it.getString("groupJid")) },
             o.optJSONArray("missed")?.let { a -> (0 until a.length()).map(a::getLong) }.orEmpty(),
+            o.getJSONArray("groups").let { a -> (0 until a.length()).map(a::getString).toSet() },
         )
     }
 
@@ -335,8 +394,8 @@ class WhatsAppBackup(private val context: Context) {
         get() = prefs.getBoolean("auto", true)
         set(v) { prefs.edit().putBoolean("auto", v).apply() }
 
-    /** Everything the morning run needs is there: access, the key, contacts. */
-    val ready: Boolean get() = canRead && hasKey && contacts.isNotEmpty()
+    /** Everything the morning run needs is there: access, the key, a contact or a group. */
+    val ready: Boolean get() = canRead && hasKey && (contacts.isNotEmpty() || groups.isNotEmpty())
 
     /** The last morning run: when, PDFs sent to upload, new pictures left to choose, or what failed. */
     data class AutoStatus(val at: Long, val imported: Int, val pictures: Int, val error: String?)

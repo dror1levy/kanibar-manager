@@ -115,6 +115,37 @@ class WaBackupTest {
     }
 
     @Test
+    fun aPersonsNumberFromTheJid() {
+        assertEquals("972501234567", WaBackup.phoneOf("972501234567@s.whatsapp.net"))
+        assertEquals("972501234567", WaBackup.phoneOf("972501234567:12@s.whatsapp.net"))
+        assertEquals("972501234567", WaBackup.phoneOf("972501234567.0:3@s.whatsapp.net"))
+        assertNull(WaBackup.phoneOf("123456789@lid"))
+        assertNull(WaBackup.phoneOf("972501234567-1521397439@g.us"))
+        assertNull(WaBackup.phoneOf("status_me@s.whatsapp.net"))
+    }
+
+    @Test
+    fun whoseFilesAreTaken() {
+        // A chosen contact, anywhere; nobody else outside a chosen group, the owner neither.
+        assertEquals("972501234567", WaBackup.from(false, "972501234567", false, null))
+        assertNull(WaBackup.from(false, null, false, "972509999999"))
+        assertNull(WaBackup.from(true, "972501234567", false, null))
+        // A chosen group: everyone, the owner too, and a sender not known.
+        assertEquals("972501234567", WaBackup.from(false, "972501234567", true, "972501234567"))
+        assertEquals("972509999999", WaBackup.from(false, null, true, "972509999999"))
+        assertEquals(WaBackup.ME, WaBackup.from(true, null, true, null))
+        assertEquals("", WaBackup.from(false, null, true, null))
+    }
+
+    @Test
+    fun whatGoesByItself() {
+        assertEquals(true, WaBackup.goesByItself("application/pdf", 5, 0))
+        assertEquals(false, WaBackup.goesByItself("image/jpeg", 5, 0))
+        assertEquals(false, WaBackup.goesByItself("image/jpeg", 5, 6))
+        assertEquals(true, WaBackup.goesByItself("image/jpeg", 6, 6))
+    }
+
+    @Test
     fun aBrokenRecordStopsTheReadingWithoutAnError() {
         assertEquals(emptyList<WaBackup.IncMessage>(), WaBackup.incrementMessages(byteArrayOf(0x7f, 1, 2)))
     }

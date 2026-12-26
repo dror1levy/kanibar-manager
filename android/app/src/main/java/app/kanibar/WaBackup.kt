@@ -40,6 +40,30 @@ object WaBackup {
         return d.takeIf { it.length in 8..15 }
     }
 
+    /** The number in a person's jid ("9725…@s.whatsapp.net", maybe with a device after ":" or "."), or null for any other. */
+    fun phoneOf(jid: String): String? =
+        if (!jid.endsWith("@s.whatsapp.net")) null else jid.substringBefore('@').substringBefore(':').substringBefore('.').takeIf { it.length in 8..15 && it.all(Char::isDigit) }
+
+    /** [from] of a file the owner sent. */
+    const val ME = "me"
+
+    /**
+     * Who a file is from, or null when it is not to be taken: a file a chosen [contact] sent, anywhere,
+     * or any file in a chosen group, the owner's own too. "" when the sender's number is not known.
+     */
+    fun from(fromMe: Boolean, contact: String?, groupChosen: Boolean, sender: String?): String? = when {
+        !fromMe && contact != null -> contact
+        !groupChosen -> null
+        fromMe -> ME
+        else -> sender.orEmpty()
+    }
+
+    /**
+     * Whether the morning run sends a file without asking: every PDF, and in a group set to send its
+     * pictures, those that came after that was turned on ([picturesSince], 0 when it is off).
+     */
+    fun goesByItself(mime: String, at: Long, picturesSince: Long): Boolean = mime == "application/pdf" || (picturesSince > 0 && at >= picturesSince)
+
     /** The AES key of the backup from the 64-digit root key (HKDF-SHA256, empty salt, "backup encryption"). */
     fun encryptionKey(root: ByteArray): ByteArray {
         val prk = hmac(ByteArray(32), root)

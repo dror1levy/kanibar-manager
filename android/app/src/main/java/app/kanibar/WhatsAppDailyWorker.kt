@@ -28,7 +28,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * WhatsApp's morning run: reads the backup made in the night and sends the new PDFs of the chosen
- * contacts, from the last [DAYS] days, to the site's inbox in Drive. Pictures are not sent (most are
+ * contacts and groups, from the last [DAYS] days, to the site's inbox in Drive. Pictures are not sent,
+ * unless the owner turned that on for a group (most are
  * not invoices, and each file is read by Gemini): a notification says how many new ones wait in the
  * WhatsApp screen. The site reads what was sent the next time it is open.
  */
@@ -42,10 +43,11 @@ class WhatsAppDailyWorker(context: Context, params: WorkerParameters) : Coroutin
             val summary = wa.read()
             val handled = wa.handled()
             val open = summary.files.filter { it.at >= since() && it.path !in handled && wa.file(it).exists() }
-            val pdfs = open.filter { it.mime == PDF }
-            val pictures = open.count { it.mime != PDF && it.at > wa.autoSeen }
+            val picturesSince = wa.groups.associate { it.jid to it.picturesSince }
+            val (take, ask) = open.partition { WaBackup.goesByItself(it.mime, it.at, picturesSince[it.groupJid] ?: 0L) }
+            val pictures = ask.count { it.at > wa.autoSeen }
 
-            val r = if (pdfs.isEmpty()) WhatsAppSender.Result(0, 0, 0, null) else WhatsAppSender.send(ctx, wa, pdfs)
+            val r = if (take.isEmpty()) WhatsAppSender.Result(0, 0, 0, null) else WhatsAppSender.send(ctx, wa, take)
             if (r.failed > 0 && runAttemptCount < 2) return@withContext Result.retry()
             summary.files.maxOfOrNull { it.at }?.let { if (it > wa.autoSeen) wa.autoSeen = it }
             wa.saveAutoStatus(imported = r.sent, pictures = pictures, error = if (r.failed > 0) ctx.getString(R.string.wa_sent_failed, r.failed, r.error) else null)
