@@ -1653,7 +1653,53 @@ function render() {
     const el = document.getElementById(keep.id);
     if (el) { el.focus(); if (keep.start != null) { try { el.setSelectionRange(keep.start, keep.end); } catch { /* not a text field */ } } }
   }
+  syncHistory(pageY);
 }
+
+// The phone's (and the browser's) back button: every screen shown is an entry of the browser's history, and so is each
+// thing opened over it (the file panel, the panel enlarged, the comparison, a form). Back closes what is open on top,
+// and then goes to the screen before, with its filters and scroll. An entry's state: `d` its index, `place` the
+// screen, `keep` what goes along with it, `y` its scroll, `layers` how many things were open over it, and `under[n]`
+// the index of the last entry before it with n of them or fewer, where closing by a button returns to.
+const PLACE = ['tab', 'platform', 'ptab', 'supplier', 'supProduct', 'meatReport'];
+const PLACE_KEEP = ['f', 'search', 'showAll', 'hiddenSuppliers', 'supPick', 'supMeasure', 'supSel'];
+const pickUi = (keys) => Object.fromEntries(keys.map((k) => [k, ui[k] ?? null]));
+const layers = () => [ui.viewer, ui.viewer?.big, ui.compare, ui.dialog].filter(Boolean).length;
+function closeTop() {
+  if (ui.dialog) ui.dialog = null;
+  else if (ui.compare) closeCompare();
+  else if (ui.viewer?.big) ui.viewer.big = false;
+  else closeViewer();
+}
+let shownKeep = null;   // PLACE_KEEP as last shown, saved on the entry when leaving it
+let moving = null;      // 'sync': our own history.go is on its way; 'back': a back press is being carried out
+history.scrollRestoration = 'manual';
+function syncHistory(y) {
+  if (moving) return;
+  const s = history.state, place = pickUi(PLACE), n = layers();
+  if (s?.d == null) history.replaceState({ d: 0, place, layers: 0, under: [] }, '');
+  const at = history.state;
+  if (n < at.layers) { moving = 'sync'; history.go(at.under[n] - at.d); return; }
+  if (n > at.layers || !same(place, at.place)) {
+    if (shownKeep) history.replaceState({ ...at, keep: shownKeep, y }, '');
+    const under = Array.from({ length: n }, (_, i) => (i < at.layers ? at.under[i] : at.d));
+    history.pushState({ d: at.d + 1, place, layers: n, under }, '');
+  }
+  shownKeep = pickUi(PLACE_KEEP);
+}
+window.addEventListener('popstate', () => {
+  if (moving === 'sync') { moving = null; shownKeep = null; return syncHistory(window.scrollY); }
+  const s = history.state;
+  if (s?.d == null) return;
+  moving = 'back';
+  const moved = !same(s.place, pickUi(PLACE));
+  while (layers() > s.layers) closeTop();
+  if (moved) Object.assign(ui, s.place, s.keep);
+  render();
+  if (moved) window.scrollTo(0, s.y ?? 0);
+  moving = null;
+  syncHistory(window.scrollY);
+});
 
 // The boxes that scroll on their own (the invoice panel's details, a dialog, a wide table), for keeping the place.
 const SCROLLERS = '.viewer-info, .dialog, .scroll, .multi-list';
@@ -3925,7 +3971,7 @@ async function takeShared() {
   if (!ui.token || !('caches' in window)) return;
   const cache = await caches.open('kanibar-share');
   if (/[?&]share=1/.test(location.search)) {
-    history.replaceState(null, '', location.pathname);
+    history.replaceState(history.state, '', location.pathname);
     const count = await cache.match('shared-count');
     const n = count ? +(await count.text()) : 0;
     const files = [];
@@ -4344,6 +4390,8 @@ document.addEventListener('click', (e) => {
 });
 window.addEventListener('beforeunload', (e) => { if (ui.busy) { e.preventDefault(); e.returnValue = ''; } });
 (async () => {
+  // Loaded again (a new version of the site, or back from another page): the same screen as before.
+  if (history.state?.place) Object.assign(ui, history.state.place, history.state.keep);
   render();
   try {
     const a = JSON.parse(localStorage.getItem(AUTH) || 'null');

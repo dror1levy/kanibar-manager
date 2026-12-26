@@ -18,6 +18,10 @@ another file is named.
 | בשר ועוף | A POS items report (דוח פריטים, xlsx) uploaded here, turned into kilos sold by the owner's grams per dish (`meat.js`), against the kilos bought in the same dates. See Meat below |
 | לבדיקה | Settings (the business's names and ID numbers, supplier names, agreements) and the documents that need a decision |
 
+**The back button** (`syncHistory`): goes back to the screen before, with its filters and scroll; what is open over the
+screen (the file panel, a comparison, a form) closes first. Each is an entry of the browser's history. A new kind of
+inner screen adds its `ui` field to `PLACE`; something new that opens over the screen joins `layers` and `closeTop`.
+
 ## Reports
 
 The accountant gets a report every two months: Jan-Feb, Mar-Apr, May-Jun, Jul-Aug, Sep-Oct, Nov-Dec. A
