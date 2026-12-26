@@ -6,6 +6,8 @@ const NUMBER = '\\d+(?:[.,/]\\d+)?';
 const AFTER = new RegExp(`^(.+?)\\s+((?:x\\s*)?${NUMBER}\\s*${UNIT}?|${UNIT}(?:\\s+${NUMBER})?)$`);
 const BEFORE = new RegExp(`^(${NUMBER}\\s*${UNIT}|${NUMBER})\\s+(.+)$`);
 const AMOUNT = new RegExp(`^(?:x\\s*)?${NUMBER}\\s*${UNIT}?$`);
+/** An amount at the head of a product's note, "2 ארגזים גדולים": it goes to the amount. */
+const LEADS = new RegExp(`^(${NUMBER}(?:\\s*${UNIT})?)(?:[\\s,]+(.*))?$`);
 const HELLO = /^(היי|הי|שלום|בוקר טוב|ערב טוב|צהריים טובים|אהלן|תודה|תודה רבה|בבקשה)(\s+[א-ת]+)?[\s!.,:)]*$/;
 const ORDER = /^(להזמין|להביא|לקנות|לרכוש|צריך|חסר|חסרים|הזמנה|הזמנת|רשימת|מוצרים)(?=[\s:]|$)/;
 const NAMES = /^(חסר|חסרים|הזמנה|הזמנת|רשימת|רשימה|מוצרים)(?=\s|$)/;
@@ -90,6 +92,8 @@ function work(i) {
   const told = got === lines ? readSentence(i.text)?.list ?? [] : [];
   const list = got.list.map((x) => ({ ...x, name: seen(x.name).trim(), group: seen(x.group).trim() })).map((x) => {
     const amount = x.amount || told.find((y) => y.name === x.name)?.amount || '';
+    const [, lead, rest] = x.amount ? [] : LEADS.exec(x.note ?? '') ?? [];
+    if (lead) return { ...x, amount: lead, note: rest ?? '' };
     return { ...x, amount: !x.amount && x.note?.includes(amount) ? '' : amount };
   });
   const groups = new Map(), times = new Map();
@@ -106,6 +110,29 @@ function work(i) {
 export function named(order, names) {
   if (!names || !Object.keys(names).length) return order;
   return { ...order, groups: order.groups.map((g) => ({ ...g, rows: g.rows.map((r) => (names[r.key] ? { ...r, name: names[r.key], was: r.name } : r)) })) };
+}
+
+/** An order with the amounts the owner set (`amounts`: key -> amount, '' for none). `asked`: what the message says. The rows are always copies. */
+export function counted(order, amounts) {
+  return { ...order, groups: order.groups.map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, asked: r.amount, amount: amounts?.[r.key] ?? r.amount })) })) };
+}
+
+const WORDS = { חצי: 0.5, רבע: 0.25, אחד: 1, אחת: 1, שני: 2, שתי: 2, שניים: 2, שתיים: 2, שלושה: 3, שלוש: 3, ארבעה: 4, ארבע: 4, חמישה: 5, חמש: 5 };
+const HEAD = new RegExp(`^(?:x\\s*)?(${NUMBER})(?![\\d/]|\\s*[-–])\\s*(.*)$`), TAIL = new RegExp(`^(\\D+?)\\s+(${NUMBER})$`), ONE = new RegExp(`^${UNIT}$`);
+/** An amount as a number and what it counts: "2 דליים" -> {n: '2', unit: 'דליים'}. "קרטון" is one. What is not a number ("3-4", "הרבה") stays whole in `n`. */
+export function quantity(text) {
+  const t = String(text ?? '').trim(), [first, ...rest] = t.split(/\s+/);
+  const head = HEAD.exec(t), tail = head ? null : TAIL.exec(t);
+  if (head) return { n: head[1], unit: head[2] };
+  if (tail) return { n: tail[2], unit: tail[1] };
+  if (WORDS[first]) return { n: String(WORDS[first]), unit: rest.join(' ') };
+  return ONE.test(t) ? { n: '1', unit: t } : { n: t, unit: '' };
+}
+/** The next whole number up or down; '' under one. */
+export function stepped(n, by) {
+  const [a, b] = String(n).replace(',', '.').split('/').map(Number), now = (b ? a / b : a) || 0;
+  const next = by > 0 ? Math.floor(now) + 1 : Math.ceil(now) - 1;
+  return next > 0 ? String(next) : '';
 }
 
 /** The order without the products taken off it (`gone`: key -> 1), and those that were: {...order, count, groups, off}. */
