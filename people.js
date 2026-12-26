@@ -62,7 +62,7 @@ function noteRow(id, p, i, named = false) {
     i.type === 'open' && !i.closed ? h('button', { class: 'pn-tick' + (done ? ' on' : ''), title: done ? 'החזר לפתוחים' : 'סמן כטופל', 'aria-label': (done ? 'החזר לפתוחים: ' : 'סמן כטופל: ') + i.text, onclick: tick }, done ? '✓' : '') : h('span', { class: 'pn-dot' }, i.closed ? '✓' : '•'),
     h('div', {},
       h('div', {}, named ? h('button', { class: 'link', onclick: () => go(id) }, p.name) : null, i.text),
-      h('div', { class: 'muted small' }, [i.who ? 'מי: ' + i.who : null, i.due ? h('span', { class: late ? 'pn-late' : null }, 'עד ' + fmtDate(i.due)) : null, i.date ? 'נכתב ב-' + fmtDate(i.date) : null, i.closed ? 'נסגר לפי הצ\'אט' : null, i.unsure ? h('span', { title: 'לא נמצא בצ\'אט ציטוט מדויק לזה' }, 'בלי ציטוט, כדאי לבדוק') : null].filter(Boolean).flatMap((x, n) => (n ? [' · ', x] : [x]))),
+      h('div', { class: 'muted small' }, [i.who ? 'מי: ' + i.who : null, i.due ? h('span', { class: late ? 'pn-late' : null }, 'עד ' + fmtDate(i.due)) : null, i.date ? 'נכתב ב-' + fmtDate(i.date) : null, i.voice ? h('span', { class: 'pn-voice', title: 'נלקח מתמלול אוטומטי של הודעה קולית' }, '🎤 מהקלטה קולית') : null, i.closed ? 'נסגר לפי הצ\'אט' : null, i.unsure ? h('span', { title: 'לא נמצא בצ\'אט ציטוט מדויק לזה' }, 'בלי ציטוט, כדאי לבדוק') : null].filter(Boolean).flatMap((x, n) => (n ? [' · ', x] : [x]))),
       i.quote ? h('div', { class: 'pn-quote' }, `"${i.quote}"`) : null));
 }
 
@@ -77,7 +77,7 @@ function personPage(id, p) {
         p.supplier ? h('button', { class: 'link', onclick: () => { ui.tab = 'suppliers'; ui.supplier = p.supplier; render(); scrollTo(0, 0); } }, 'לחשבוניות של הספק') : null,
         h('button', { class: 'link', onclick: () => { ui.personForm = { id, kind: p.kind, name: p.name, phones: (p.phones ?? []).map((x) => '+' + x).join(', '), groups: (p.groups ?? []).join('\n'), supplier: supplierName(p.supplier) }; render(); } }, '✎ עריכה')),
       h('p', { class: 'person-now' }, s?.now || (hasChat(p) ? 'עוד אין סיכום. הוא יגיע אחרי שהטלפון יקרא את הגיבוי.' : 'לא הוגדר מספר טלפון, ולכן אין סיכום מוואטסאפ.')),
-      s ? h('div', { class: 'muted small' }, `סוכם ב-${when(s.at)} · הודעה אחרונה שסוכמה: ${when(s.last)}` + (s.voice ? ` · ${s.voice} הודעות קוליות לא נכללות` : '')) : null),
+      s ? h('div', { class: 'muted small' }, `סוכם ב-${when(s.at)} · הודעה אחרונה שסוכמה: ${when(s.last)}` + (s.heard ? ` · ${s.heard} הקלטות תומללו` : '') + (s.voice ? ` · ${s.voice} הקלטות לא תומללו` : '')) : null),
     part('פתוח', n.open), part('סוכם', n.agreed),
     h('div', { class: 'card' }, h('h2', {}, 'הערות שלי'),
       h('textarea', { id: 'person-notes', rows: 4, placeholder: 'רק לך. הסיכום האוטומטי לא נוגע בזה.', value: p.notes ?? '',
@@ -120,7 +120,7 @@ function form() {
     field('phones', 'טלפון בוואטסאפ', 'כמה מספרים: עם פסיק ביניהם. בלי מספר תהיה כרטיסייה עם הערות בלבד.', { inputmode: 'tel', dir: 'ltr' }),
     field('groups', 'קבוצות וואטסאפ', 'לא חובה. שם הקבוצה בדיוק כמו בוואטסאפ, כל קבוצה בשורה. נקראות ההודעות של כל מי שבקבוצה.', { rows: 2 }),
     f.kind === 'supplier' ? [field('supplier', 'הספק בחשבוניות', null, { list: 'supplier-names' }), list] : null,
-    h('p', { class: 'muted small' }, 'ההודעות נשלחות ל-Google Gemini בשירות החינמי: Google עשויה להשתמש בתוכן, ובודקים אנושיים עשויים לקרוא אותו. ב-Drive נשמרים רק הסיכום וציטוטים קצרים.'),
+    h('p', { class: 'muted small' }, 'ההודעות, כתובות וקוליות, נשלחות ל-Google Gemini בשירות החינמי: Google עשויה להשתמש בתוכן, ובודקים אנושיים עשויים לקרוא אותו. ב-Drive נשמרים רק הסיכום וציטוטים קצרים. מספרים ארוכים נמחקים מהטקסט לפני השליחה, אבל הקלטות נשלחות כמו שהן.'),
     h('div', { class: 'people-bar' }, h('button', { class: 'primary', onclick: store }, 'שמירה'), h('button', { onclick: () => { ui.personForm = null; render(); } }, 'ביטול'),
       f.id ? h('button', { class: 'danger', onclick: remove }, 'מחיקה') : null));
 }

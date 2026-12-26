@@ -169,10 +169,10 @@ class WhatsAppBackup(private val context: Context) {
         val work = File(context.cacheDir, "wa").apply { deleteRecursively(); mkdirs() }
         try {
             val out = LinkedHashMap<List<Any>, People.Message>()
-            fun add(source: String, at: Long, fromMe: Boolean, who: String?, text: String?, voice: Boolean) {
+            fun add(source: String, at: Long, fromMe: Boolean, who: String?, text: String?, voice: Boolean, path: String?, mime: String?) {
                 if (at <= (since[source] ?: return) || (text.isNullOrBlank() && !voice)) return
                 // The same message may be in the full copy (to the millisecond) and in an addition (to the second).
-                out.putIfAbsent(listOf(source, at / 1000, fromMe, text.orEmpty()), People.Message(source, at, if (fromMe) People.OWNER else who ?: "?", text.orEmpty(), voice && text.isNullOrBlank()))
+                out.putIfAbsent(listOf(source, at / 1000, fromMe, text.orEmpty()), People.Message(source, at, if (fromMe) People.OWNER else who ?: "?", text.orEmpty(), voice && text.isNullOrBlank(), path, mime))
             }
             fun nameOf(phone: String?) = phone?.let { names[it] ?: "…${it.takeLast(4)}" }
             val known = Known()
@@ -181,6 +181,7 @@ class WhatsAppBackup(private val context: Context) {
             openDb(full, root, work) { db ->
                 val tables = tables(db)
                 if ("jid" !in tables || "chat" !in tables || "message" !in tables) throw WaBackup.BadFile("tables")
+                val media = "message_media" in tables
                 db.rawQuery("SELECT j.raw_string, c.subject FROM chat c JOIN jid j ON j._id = c.jid_row_id WHERE j.raw_string LIKE '%@g.us' AND c.subject IS NOT NULL", null).use { c ->
                     while (c.moveToNext()) People.groupKey(c.getString(1)).let { if (it in wanted) groupOf[c.getString(0)] = People.ofGroup(it) }
                 }
@@ -193,12 +194,13 @@ class WhatsAppBackup(private val context: Context) {
                     known.ids[row] ?: db.rawQuery("SELECT raw_string FROM jid WHERE _id = $row", null).use { c -> if (c.moveToFirst()) c.getString(0)?.let(known::phone) else null }
                 }
                 // Type 2 is a voice message (or a sound file), 7 WhatsApp's own notices.
-                db.rawQuery("SELECT chat_row_id, sender_jid_row_id, timestamp, from_me, text_data, message_type FROM message WHERE chat_row_id IN (${chats.keys.joinToString()}) AND timestamp > ? AND message_type != 7",
+                db.rawQuery("SELECT m.chat_row_id, m.sender_jid_row_id, m.timestamp, m.from_me, m.text_data, m.message_type, ${if (media) "mm.file_path, mm.mime_type" else "NULL, NULL"} FROM message m " +
+                    (if (media) "LEFT JOIN message_media mm ON mm.message_row_id = m._id " else "") + "WHERE m.chat_row_id IN (${chats.keys.joinToString()}) AND m.timestamp > ? AND m.message_type != 7",
                     arrayOf((since.values.minOrNull() ?: 0L).toString())).use { c ->
                     while (c.moveToNext()) {
                         val source = chats.getValue(c.getLong(0))
                         val phone = if (source.startsWith("p:")) source.drop(2) else if (c.isNull(1)) null else sender(c.getLong(1))
-                        add(source, c.getLong(2), c.getInt(3) == 1, nameOf(phone), c.getString(4), c.getInt(5) == 2)
+                        add(source, c.getLong(2), c.getInt(3) == 1, nameOf(phone), c.getString(4), c.getInt(5) == 2, c.getString(6), c.getString(7))
                     }
                 }
             }
@@ -210,7 +212,7 @@ class WhatsAppBackup(private val context: Context) {
                 for (m in list) {
                     val source = groupOf[m.chat] ?: known.jids[m.chat]?.let(People::ofPhone) ?: continue
                     val phone = if (source.startsWith("p:")) source.drop(2) else m.sender?.let { known.jids[it] ?: known.phone(it) }
-                    add(source, m.at, m.fromMe, nameOf(phone), m.text, m.voice)
+                    add(source, m.at, m.fromMe, nameOf(phone), m.text, m.voice, m.path, m.mime)
                 }
             }
             val found = groupOf.values.toSet()
@@ -423,6 +425,9 @@ class WhatsAppBackup(private val context: Context) {
 
     /** The file on the phone ([WaFile.path] is relative to WhatsApp's folder, or whole in old backups). */
     fun file(f: WaFile): File = if (f.path.startsWith("/")) File(f.path) else File(folder, f.path)
+
+    /** A voice message's recording, by the path WhatsApp keeps. */
+    fun recording(path: String): File = if (path.startsWith("/")) File(path) else File(folder, path)
 
     private fun toJson(s: Summary) = JSONObject()
         .put("form", 3)

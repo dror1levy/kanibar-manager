@@ -13,6 +13,8 @@ data class Ask(val v: Int, val models: List<String>, val prompt: String, val sch
         }
         /** The people tab's own file (people.json), the prompt in it. */
         fun people(text: String): Ask = JSONObject(text).let { r -> Ask(r.getInt("v"), r.getJSONArray("models").strings(), r.getJSONArray("prompt").strings().joinToString("\n"), r.getJSONObject("schema")) }
+        /** The same file's second half: writing down voice messages. */
+        fun voice(text: String): Ask = JSONObject(text).let { r -> Ask(r.getInt("v"), r.getJSONArray("models").strings(), r.getJSONArray("voice_prompt").strings().joinToString("\n"), r.getJSONObject("voice_schema")) }
         private fun JSONArray.strings() = (0 until length()).map { getString(it) }
     }
 }
@@ -39,6 +41,18 @@ class Gemini(private val ask: Ask, private val post: (model: String, body: Strin
 
     /** The prompt with [text] after it. [needs]: a field the answer must have. */
     suspend fun ask(text: String, needs: String): JSONObject = send(needs, JSONArray().put(JSONObject().put("text", ask.prompt + text)))
+
+    /** What is said in each of [recordings] (mime type and bytes), in their order; "" where nothing could be made out. */
+    suspend fun hear(recordings: List<Pair<String, ByteArray>>): List<String> {
+        val parts = JSONArray().put(JSONObject().put("text", ask.prompt))
+        for ((i, r) in recordings.withIndex()) parts.put(JSONObject().put("text", "Recording ${i + 1}:"))
+            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", r.first).put("data", Base64.getEncoder().encodeToString(r.second))))
+        val said = send("recordings", parts).optJSONArray("recordings") ?: throw Unread("not the shape asked for")
+        val by = (0 until said.length()).mapNotNull(said::optJSONObject).associate { it.optInt("number") to it.optString("text").trim() }
+        // Another count of answers than of recordings: which is whose cannot be trusted.
+        if (by.keys != (1..recordings.size).toSet() || said.length() != recordings.size) throw Unread("not one answer for each recording")
+        return recordings.indices.map { by.getValue(it + 1) }
+    }
 
     private suspend fun send(needs: String, parts: JSONArray): JSONObject {
         val body = JSONObject()

@@ -74,16 +74,18 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val names = people.flatMap { p -> p.phones.map { it to p.name } }.toMap()
         val read = wa.messages(names, people.flatMap { it.groups }.toSet(), since)
 
-        val ask = loadAsk()
-        val gemini = Gemini(ask, { model, body -> Web.gemini(key, model, body) }) { delay(it) }
+        val (ask, listen) = loadAsk()
+        fun gemini(a: Ask) = Gemini(a, { model, body -> Web.gemini(key, model, body) }) { delay(it) }
+        val gemini = gemini(ask); val ear = gemini(listen)
         val until = SystemClock.elapsedRealtime() + RUN
         var updated = 0; var failed = 0
         for (p in people) {
             var state = states[p.id]
             var file = files[p.id]
             val portions = People.portions(People.unread(p, state, read.messages))
-            for (portion in portions) {
+            for (unheard in portions) {
                 if (SystemClock.elapsedRealtime() > until) { start(ctx); return finish(updated, null) }
+                val portion = hear(wa, ear, unheard)
                 val answer = try { gemini.ask(People.request(p, state, portion), "new_items") } catch (e: Gemini.Unread) {
                     android.util.Log.w(TAG, "a portion was not read")
                     failed++
@@ -108,12 +110,30 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         return finish(updated, error)
     }
 
+    /** The voice messages written down. One that could not be (its file is gone, or Gemini made nothing of it) stays without words and is counted. */
+    private suspend fun hear(wa: WhatsAppBackup, ear: Gemini, portion: List<People.Message>): List<People.Message> {
+        val words = HashMap<People.Message, String>()
+        suspend fun ask(group: List<People.Message>) {
+            ear.hear(group.map { People.audio(it.mime)!! to wa.recording(it.file!!).readBytes() }).forEachIndexed { i, t -> words[group[i]] = t }
+            delay(PAUSE)
+        }
+        val recordings = portion.filter { it.unheard && it.file != null && People.audio(it.mime) != null }
+        for (group in People.together(recordings) { wa.recording(it.file!!).length() }) {
+            try { ask(group) } catch (e: Gemini.Unread) {
+                if (group.size > 1) for (one in group) try { ask(listOf(one)) } catch (e: Gemini.Unread) { android.util.Log.w(TAG, "a voice message was not written down") }
+            }
+        }
+        return portion.map { m -> words[m]?.let { m.copy(text = it) } ?: m }
+    }
+
     private fun finish(people: Int, error: String?): Result { settings.saveStatus(people, error); return Result.success() }
 
     /** The site's people.json, so a change of the prompt needs no new app; without it, the copy built into the app. */
-    private fun loadAsk(): Ask =
-        runCatching { Ask.people(Web.get(ctx.getString(R.string.site_url).substringBefore('?') + "people.json")) }.getOrNull()
-            ?: Ask.people(ctx.assets.open("people.json").use { it.readBytes().decodeToString() })
+    private fun loadAsk(): Pair<Ask, Ask> {
+        fun both(text: String) = Ask.people(text) to Ask.voice(text)
+        return runCatching { both(Web.get(ctx.getString(R.string.site_url).substringBefore('?') + "people.json")) }.getOrNull()
+            ?: both(ctx.assets.open("people.json").use { it.readBytes().decodeToString() })
+    }
 
     companion object {
         private const val TAG = "KanibarPeople"
