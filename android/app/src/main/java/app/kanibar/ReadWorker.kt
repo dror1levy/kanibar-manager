@@ -50,9 +50,12 @@ class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         } catch (e: CancellationException) {
             throw e
         } catch (e: Gemini.BadKey) {
+            android.util.Log.w(TAG, "the key was refused: ${e.message}") // Google's words; the key goes in a header and is not in them
             settings.forgetKey()
+            handBack()
             finish(ctx.getString(if (e.paid) R.string.reader_paid_key else R.string.reader_bad_key))
         } catch (e: Gemini.Denied) {
+            handBack()
             finish(ctx.getString(R.string.reader_denied))
         } catch (e: WhatsAppSender.NeedsSignIn) {
             finish(ctx.getString(R.string.wa_need_drive))
@@ -109,6 +112,14 @@ class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         drive.call { it.patch(id, mapOf("reading" to reading, "phoneAt" to now(), "claim" to null, "claimAt" to null, "tries" to null)) }
         settings.untold += 1
         return true
+    }
+
+    /** This phone cannot read now: without `phoneAt` the site takes the waiting files at once, not after its quarter of an hour. */
+    private suspend fun handBack() {
+        runCatching {
+            val drive = DriveSession(ctx)
+            for (f in drive.call { it.inbox() }) if ("phoneAt" in f.props && "reading" !in f.props) drive.call { it.patch(f.id, mapOf("phoneAt" to null)) }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     private fun now() = System.currentTimeMillis().toString()

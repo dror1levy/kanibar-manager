@@ -23,7 +23,7 @@ class Gemini(private val ask: Ask, private val post: (model: String, body: Strin
     data class Reply(val status: Int, val text: String)
 
     /** The key itself is refused: it is forgotten, and nothing is read until there is another. */
-    class BadKey(val paid: Boolean) : Exception(if (paid) "paid project" else "bad key")
+    class BadKey(val paid: Boolean, why: String) : Exception(why)
     /** Nothing wrong with the file: Google asked to slow down, or did not answer. Tried again later. */
     class Later(message: String) : Exception(message)
     /** No model is open to this key. */
@@ -43,10 +43,10 @@ class Gemini(private val ask: Ask, private val post: (model: String, body: Strin
             for (attempt in 0 until TRIES) {
                 val r = post(model, body)
                 if (r.status in 200..299) return answer(r.text)
-                last = "$model: ${r.status} ${r.text.take(200)}"
+                last = "$model: ${r.status} ${r.text.replace(Regex("\\s+"), " ").take(600)}"
                 when (kind(r.status, r.text)) {
-                    Kind.BAD_KEY -> throw BadKey(paid = false)
-                    Kind.PAID -> throw BadKey(paid = true)
+                    Kind.BAD_KEY -> throw BadKey(paid = false, last)
+                    Kind.PAID -> throw BadKey(paid = true, last)
                     Kind.DENIED -> { denied = last; break }
                     Kind.NO_MODEL -> break
                     Kind.SLOW -> { slow = last; if (attempt < TRIES - 1) wait(5000L shl attempt) }
