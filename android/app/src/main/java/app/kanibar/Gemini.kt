@@ -11,6 +11,8 @@ data class Ask(val v: Int, val models: List<String>, val prompt: String, val sch
             val r = JSONObject(reading)
             return Ask(r.getInt("v"), r.getJSONArray("models").strings(), JSONObject(prompt).getString("prompt") + r.getJSONArray("more").strings().joinToString("\n"), r.getJSONObject("schema"))
         }
+        /** The people tab's own file (people.json), the prompt in it. */
+        fun people(text: String): Ask = JSONObject(text).let { r -> Ask(r.getInt("v"), r.getJSONArray("models").strings(), r.getJSONArray("prompt").strings().joinToString("\n"), r.getJSONObject("schema")) }
         private fun JSONArray.strings() = (0 until length()).map { getString(it) }
     }
 }
@@ -31,18 +33,23 @@ class Gemini(private val ask: Ask, private val post: (model: String, body: Strin
     /** This file was not read; the site tries it by itself. */
     class Unread(message: String) : Exception(message)
 
-    suspend fun read(mime: String, bytes: ByteArray): JSONObject {
+    suspend fun read(mime: String, bytes: ByteArray): JSONObject = send("is_invoice", JSONArray()
+        .put(JSONObject().put("text", ask.prompt))
+        .put(JSONObject().put("inlineData", JSONObject().put("mimeType", mime).put("data", Base64.getEncoder().encodeToString(bytes)))))
+
+    /** The prompt with [text] after it. [needs]: a field the answer must have. */
+    suspend fun ask(text: String, needs: String): JSONObject = send(needs, JSONArray().put(JSONObject().put("text", ask.prompt + text)))
+
+    private suspend fun send(needs: String, parts: JSONArray): JSONObject {
         val body = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray()
-                .put(JSONObject().put("text", ask.prompt))
-                .put(JSONObject().put("inlineData", JSONObject().put("mimeType", mime).put("data", Base64.getEncoder().encodeToString(bytes)))))))
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("responseJsonSchema", ask.schema))
             .toString()
         var denied: String? = null; var slow: String? = null; var last = "no model"
         for (model in ask.models) {
             for (attempt in 0 until TRIES) {
                 val r = post(model, body)
-                if (r.status in 200..299) return answer(r.text)
+                if (r.status in 200..299) return answer(r.text, needs)
                 last = "$model: ${r.status} ${r.text.replace(Regex("\\s+"), " ").take(600)}"
                 when (kind(r.status, r.text)) {
                     Kind.BAD_KEY -> throw BadKey(paid = false, last)
@@ -79,14 +86,14 @@ class Gemini(private val ask: Ask, private val post: (model: String, body: Strin
         }
 
         /** The fields of Gemini's answer. */
-        fun answer(text: String): JSONObject {
+        fun answer(text: String, needs: String = "is_invoice"): JSONObject {
             val c = runCatching { JSONObject(text).getJSONArray("candidates").getJSONObject(0) }.getOrNull() ?: throw Unread("no answer")
             val reason = c.optString("finishReason", "STOP")
             if (reason != "STOP") throw Unread(reason)
             val parts = c.optJSONObject("content")?.optJSONArray("parts") ?: throw Unread("empty answer")
             val said = (0 until parts.length()).map { parts.getJSONObject(it) }.filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") }
                 .trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-            return runCatching { JSONObject(said) }.getOrNull()?.takeIf { it.has("is_invoice") } ?: throw Unread("not the shape asked for")
+            return runCatching { JSONObject(said) }.getOrNull()?.takeIf { it.has(needs) } ?: throw Unread("not the shape asked for")
         }
     }
 }

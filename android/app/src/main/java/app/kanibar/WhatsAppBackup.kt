@@ -154,6 +154,72 @@ class WhatsAppBackup(private val context: Context) {
         }
     }
 
+    /** [messages]: what was read; [missed]: a nightly addition could not be, and nothing after it was; [unknownGroups]: names not found. */
+    class Said(val messages: List<People.Message>, val missed: Boolean, val unknownGroups: Set<String>)
+
+    /**
+     * The words of the chats with [names] (phone -> name) and in the groups called [groupNames], the owner's own too, each chat
+     * from its time in [since] ([People.ofPhone], [People.ofGroup]). For the people tab; nothing of it is kept on the phone.
+     */
+    fun messages(names: Map<String, String>, groupNames: Set<String>, since: Map<String, Long>): Said = synchronized(LOCK) {
+        val people = names.map { Contact(it.value, it.key) }
+        val wanted = groupNames.associateBy(People::groupKey)
+        val root = root()
+        val (full, adds) = backupFiles() ?: throw IllegalStateException("no backup")
+        val work = File(context.cacheDir, "wa").apply { deleteRecursively(); mkdirs() }
+        try {
+            val out = LinkedHashMap<List<Any>, People.Message>()
+            fun add(source: String, at: Long, fromMe: Boolean, who: String?, text: String?, voice: Boolean) {
+                if (at <= (since[source] ?: return) || (text.isNullOrBlank() && !voice)) return
+                // The same message may be in the full copy (to the millisecond) and in an addition (to the second).
+                out.putIfAbsent(listOf(source, at / 1000, fromMe, text.orEmpty()), People.Message(source, at, if (fromMe) People.OWNER else who ?: "?", text.orEmpty(), voice && text.isNullOrBlank()))
+            }
+            fun nameOf(phone: String?) = phone?.let { names[it] ?: "…${it.takeLast(4)}" }
+            val known = Known()
+            /** Group jid -> its source. */
+            val groupOf = HashMap<String, String>()
+            openDb(full, root, work) { db ->
+                val tables = tables(db)
+                if ("jid" !in tables || "chat" !in tables || "message" !in tables) throw WaBackup.BadFile("tables")
+                db.rawQuery("SELECT j.raw_string, c.subject FROM chat c JOIN jid j ON j._id = c.jid_row_id WHERE j.raw_string LIKE '%@g.us' AND c.subject IS NOT NULL", null).use { c ->
+                    while (c.moveToNext()) People.groupKey(c.getString(1)).let { if (it in wanted) groupOf[c.getString(0)] = People.ofGroup(it) }
+                }
+                who(db, tables, people, groupOf.keys, known)
+                val chats = HashMap<Long, String>()
+                for ((row, chat) in known.chats) (known.groupChats[row]?.let(groupOf::get) ?: known.ids[chat.first]?.let(People::ofPhone))?.let { chats[row] = it }
+                if (chats.isEmpty()) return@openDb
+                val phones = HashMap<Long, String?>()
+                fun sender(row: Long) = phones.getOrPut(row) {
+                    known.ids[row] ?: db.rawQuery("SELECT raw_string FROM jid WHERE _id = $row", null).use { c -> if (c.moveToFirst()) c.getString(0)?.let(known::phone) else null }
+                }
+                // Type 2 is a voice message (or a sound file), 7 WhatsApp's own notices.
+                db.rawQuery("SELECT chat_row_id, sender_jid_row_id, timestamp, from_me, text_data, message_type FROM message WHERE chat_row_id IN (${chats.keys.joinToString()}) AND timestamp > ? AND message_type != 7",
+                    arrayOf((since.values.minOrNull() ?: 0L).toString())).use { c ->
+                    while (c.moveToNext()) {
+                        val source = chats.getValue(c.getLong(0))
+                        val phone = if (source.startsWith("p:")) source.drop(2) else if (c.isNull(1)) null else sender(c.getLong(1))
+                        add(source, c.getLong(2), c.getInt(3) == 1, nameOf(phone), c.getString(4), c.getInt(5) == 2)
+                    }
+                }
+            }
+            var missed = false
+            for (f in adds) {
+                // One that does not open: the ones after it wait too, so that no message is passed over as read.
+                val list = runCatching { additionMessages(f, root, work) }.onFailure { android.util.Log.w(TAG, "${f.name} not read") }.getOrNull()
+                if (list == null) { missed = true; break }
+                for (m in list) {
+                    val source = groupOf[m.chat] ?: known.jids[m.chat]?.let(People::ofPhone) ?: continue
+                    val phone = if (source.startsWith("p:")) source.drop(2) else m.sender?.let { known.jids[it] ?: known.phone(it) }
+                    add(source, m.at, m.fromMe, nameOf(phone), m.text, m.voice)
+                }
+            }
+            val found = groupOf.values.toSet()
+            return Said(out.values.sortedBy { it.at }, missed, wanted.filterKeys { People.ofGroup(it) !in found }.values.toSet())
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
     private fun readNow(progress: (step: Int, of: Int) -> Unit): Summary {
         val people = contacts
         val chosen = groups.map { it.jid }.toSet()
@@ -204,29 +270,34 @@ class WhatsAppBackup(private val context: Context) {
      * files [Known]'s contacts sent are taken from the messages; who is who comes from the full copy.
      */
     private fun additions(file: File, root: ByteArray, work: File, since: Long, chosen: Set<String>, known: Known): List<WaFile> {
+        val messages = additionMessages(file, root, work)
+        val out = ArrayList<WaFile>()
+        for (m in messages) {
+            if (m.at < since || m.path == null) continue
+            val mime = m.mime ?: continue
+            if (mime != "application/pdf" && mime !in setOf("image/jpeg", "image/png", "image/heic")) continue
+            val sender = m.sender?.let(known.jids::get)
+            val inChat = known.jids[m.chat]
+            val phone = WaBackup.from(m.fromMe, sender ?: inChat, m.chat in chosen, m.sender?.let(known::phone)) ?: continue
+            val inGroup = m.chat.endsWith("@g.us")
+            val group = if (inGroup) known.groups[m.chat] else null
+            val size = runCatching { file(WaFile(phone, null, 0, m.path, mime, "", 0)).length() }.getOrDefault(0L)
+            out += WaFile(phone, group, m.at, m.path, mime, m.name?.ifBlank { null } ?: m.path.substringAfterLast('/'), size, if (inGroup) m.chat else null)
+        }
+        android.util.Log.i(TAG, "${file.name}: ${messages.size} messages, ${messages.count { it.mime != null }} with a file, ${out.size} from those chosen")
+        return out
+    }
+
+    /** The messages of a nightly addition; none when nothing new was said. */
+    private fun additionMessages(file: File, root: ByteArray, work: File): List<WaBackup.IncMessage> {
         val plain = File(work, "addition")
         try {
             decryptTo(file, root, plain)
             if (!head(plain).startsWith(ZIP)) throw WaBackup.BadFile("${file.name} is not a ZIP")
             val bin = java.util.zip.ZipInputStream(plain.inputStream().buffered(1 shl 16)).use { zip ->
                 generateSequence { zip.nextEntry }.firstOrNull { it.name == "messages.bin" }?.let { zip.readBytes() }
-            } ?: return emptyList() // nothing new was said
-            val messages = WaBackup.incrementMessages(bin)
-            val out = ArrayList<WaFile>()
-            for (m in messages) {
-                if (m.at < since || m.path == null) continue
-                val mime = m.mime ?: continue
-                if (mime != "application/pdf" && mime !in setOf("image/jpeg", "image/png", "image/heic")) continue
-                val sender = m.sender?.let(known.jids::get)
-                val inChat = known.jids[m.chat]
-                val phone = WaBackup.from(m.fromMe, sender ?: inChat, m.chat in chosen, m.sender?.let(known::phone)) ?: continue
-                val inGroup = m.chat.endsWith("@g.us")
-                val group = if (inGroup) known.groups[m.chat] else null
-                val size = runCatching { file(WaFile(phone, null, 0, m.path, mime, "", 0)).length() }.getOrDefault(0L)
-                out += WaFile(phone, group, m.at, m.path, mime, m.name?.ifBlank { null } ?: m.path.substringAfterLast('/'), size, if (inGroup) m.chat else null)
-            }
-            android.util.Log.i(TAG, "${file.name}: ${messages.size} messages, ${messages.count { it.mime != null }} with a file, ${out.size} from those chosen")
-            return out
+            } ?: return emptyList()
+            return WaBackup.incrementMessages(bin)
         } finally {
             plain.delete()
         }
@@ -249,6 +320,8 @@ class WhatsAppBackup(private val context: Context) {
         val jids = HashMap<String, String>()
         val groups = HashMap<String, String>()
         val lids = HashMap<String, String>()
+        /** The chosen groups: chat row -> group jid. */
+        val groupChats = HashMap<Long, String>()
         fun phone(jid: String): String? = WaBackup.phoneOf(jid) ?: lids[jid]
     }
 
@@ -259,48 +332,10 @@ class WhatsAppBackup(private val context: Context) {
      * ties it to the number, so both count as that person. Tables missing in [db] are skipped.
      */
     private fun media(db: SQLiteDatabase, since: Long, people: List<Contact>, chosen: Set<String>, known: Known): List<WaFile> {
-        val tables = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
-        val byJid = people.associate { "${it.phone}@s.whatsapp.net" to it.phone }
+        val tables = tables(db)
+        who(db, tables, people, chosen, known)
         val ids = known.ids
-        if ("jid" in tables) {
-            db.rawQuery("SELECT _id, raw_string FROM jid WHERE raw_string IN (${byJid.keys.joinToString { "?" }})", byJid.keys.toTypedArray()).use { c ->
-                while (c.moveToNext()) byJid[c.getString(1)]?.let { ids[c.getLong(0)] = it }
-            }
-        }
-        if ("jid_map" in tables && ids.isNotEmpty()) {
-            val map = columns(db, "jid_map")
-            if ("lid_row_id" in map && "jid_row_id" in map) {
-                db.rawQuery("SELECT lid_row_id, jid_row_id FROM jid_map WHERE jid_row_id IN (${ids.keys.joinToString()})", null).use { c ->
-                    while (c.moveToNext()) ids[c.getLong(1)]?.let { ids[c.getLong(0)] = it }
-                }
-            }
-        }
-        if ("chat" in tables) {
-            db.rawQuery("SELECT _id, jid_row_id, subject FROM chat", null).use { c ->
-                while (c.moveToNext()) known.chats[c.getLong(0)] = c.getLong(1) to c.getString(2)
-            }
-        }
-        // The same as text, for the nightly additions.
-        if ("jid" in tables) {
-            if (ids.isNotEmpty()) db.rawQuery("SELECT _id, raw_string FROM jid WHERE _id IN (${ids.keys.joinToString()})", null).use { c ->
-                while (c.moveToNext()) ids[c.getLong(0)]?.let { phone -> c.getString(1)?.let { known.jids[it] = phone } }
-            }
-            if ("chat" in tables) db.rawQuery("SELECT j.raw_string, c.subject FROM chat c JOIN jid j ON j._id = c.jid_row_id WHERE c.subject IS NOT NULL", null).use { c ->
-                while (c.moveToNext()) c.getString(0)?.let { jid -> c.getString(1)?.trim()?.ifBlank { null }?.let { known.groups[jid] = it } }
-            }
-        }
-        // The chosen groups: chat row -> group jid.
-        val groupChats = HashMap<Long, String>()
-        if (chosen.isNotEmpty() && "jid" in tables && "chat" in tables) {
-            db.rawQuery("SELECT c._id, j.raw_string FROM chat c JOIN jid j ON j._id = c.jid_row_id WHERE j.raw_string LIKE '%@g.us'", null).use { c ->
-                while (c.moveToNext()) if (c.getString(1) in chosen) groupChats[c.getLong(0)] = c.getString(1)
-            }
-            if ("jid_map" in tables && columns(db, "jid_map").containsAll(listOf("lid_row_id", "jid_row_id"))) {
-                db.rawQuery("SELECT l.raw_string, p.raw_string FROM jid_map m JOIN jid l ON l._id = m.lid_row_id JOIN jid p ON p._id = m.jid_row_id", null).use { c ->
-                    while (c.moveToNext()) { val phone = c.getString(1)?.let(WaBackup::phoneOf) ?: continue; c.getString(0)?.let { known.lids[it] = phone } }
-                }
-            }
-        }
+        val groupChats = known.groupChats
         val senders = HashMap<Long, String?>()
         fun senderPhone(row: Long): String? = senders.getOrPut(row) {
             db.rawQuery("SELECT raw_string FROM jid WHERE _id = $row", null).use { c -> if (c.moveToFirst()) c.getString(0)?.let(known::phone) else null }
@@ -332,6 +367,55 @@ class WhatsAppBackup(private val context: Context) {
             }
         }
         return out
+    }
+
+    private fun tables(db: SQLiteDatabase): Set<String> =
+        db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+
+    /**
+     * Fills [known] from the full copy: who [people] are in it, its chats, and the [chosen] groups.
+     */
+    private fun who(db: SQLiteDatabase, tables: Set<String>, people: List<Contact>, chosen: Set<String>, known: Known) {
+        val byJid = people.associate { "${it.phone}@s.whatsapp.net" to it.phone }
+        val ids = known.ids
+        if ("jid" in tables) {
+            db.rawQuery("SELECT _id, raw_string FROM jid WHERE raw_string IN (${byJid.keys.joinToString { "?" }})", byJid.keys.toTypedArray()).use { c ->
+                while (c.moveToNext()) byJid[c.getString(1)]?.let { ids[c.getLong(0)] = it }
+            }
+        }
+        if ("jid_map" in tables && ids.isNotEmpty()) {
+            val map = columns(db, "jid_map")
+            if ("lid_row_id" in map && "jid_row_id" in map) {
+                db.rawQuery("SELECT lid_row_id, jid_row_id FROM jid_map WHERE jid_row_id IN (${ids.keys.joinToString()})", null).use { c ->
+                    while (c.moveToNext()) ids[c.getLong(1)]?.let { ids[c.getLong(0)] = it }
+                }
+            }
+        }
+        if ("chat" in tables) {
+            db.rawQuery("SELECT _id, jid_row_id, subject FROM chat", null).use { c ->
+                while (c.moveToNext()) known.chats[c.getLong(0)] = c.getLong(1) to c.getString(2)
+            }
+        }
+        // The same as text, for the nightly additions.
+        if ("jid" in tables) {
+            if (ids.isNotEmpty()) db.rawQuery("SELECT _id, raw_string FROM jid WHERE _id IN (${ids.keys.joinToString()})", null).use { c ->
+                while (c.moveToNext()) ids[c.getLong(0)]?.let { phone -> c.getString(1)?.let { known.jids[it] = phone } }
+            }
+            if ("chat" in tables) db.rawQuery("SELECT j.raw_string, c.subject FROM chat c JOIN jid j ON j._id = c.jid_row_id WHERE c.subject IS NOT NULL", null).use { c ->
+                while (c.moveToNext()) c.getString(0)?.let { jid -> c.getString(1)?.trim()?.ifBlank { null }?.let { known.groups[jid] = it } }
+            }
+        }
+        val groupChats = known.groupChats
+        if (chosen.isNotEmpty() && "jid" in tables && "chat" in tables) {
+            db.rawQuery("SELECT c._id, j.raw_string FROM chat c JOIN jid j ON j._id = c.jid_row_id WHERE j.raw_string LIKE '%@g.us'", null).use { c ->
+                while (c.moveToNext()) if (c.getString(1) in chosen) groupChats[c.getLong(0)] = c.getString(1)
+            }
+            if ("jid_map" in tables && columns(db, "jid_map").containsAll(listOf("lid_row_id", "jid_row_id"))) {
+                db.rawQuery("SELECT l.raw_string, p.raw_string FROM jid_map m JOIN jid l ON l._id = m.lid_row_id JOIN jid p ON p._id = m.jid_row_id", null).use { c ->
+                    while (c.moveToNext()) { val phone = c.getString(1)?.let(WaBackup::phoneOf) ?: continue; c.getString(0)?.let { known.lids[it] = phone } }
+                }
+            }
+        }
     }
 
     private fun columns(db: SQLiteDatabase, table: String): Set<String> =

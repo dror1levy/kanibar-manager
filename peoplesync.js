@@ -1,0 +1,75 @@
+// The people tab's data between the site and the phone. The site leaves the list of people in Drive (role=wa-people), the
+// Android app summarizes their chats (People.kt) and leaves a file for each (role=wa-people-summary), and the site shows them.
+
+import { withToken } from './auth.js';
+import { APP, DRIVE, UPLOAD } from './const.js';
+import { data, render, tokenFresh, ui } from './state.js';
+import { drive, driveList, uploadFile } from './store.js';
+
+const SENT = 'kanibar-people-sent';
+const AGAIN = 5 * 60000;
+const role = (r) => `appProperties has { key='app' and value='${APP}' } and appProperties has { key='role' and value='${r}' } and trashed=false`;
+
+/** A phone number as WhatsApp keeps it: digits with the country code (the same rule as WaBackup.normalizePhone), or null. */
+export function waPhone(text) {
+  const t = String(text ?? '').trim();
+  let d = t.replace(/\D/g, '');
+  if (!t.startsWith('+')) d = d.startsWith('00') ? d.slice(2) : d.startsWith('0') ? '972' + d.slice(1) : d;
+  return d.length >= 8 && d.length <= 15 ? d : null;
+}
+/** What the phone needs to know, and no more: the owner's notes stay out. */
+export const phoneList = (people) => ({ v: 1, people: Object.entries(people ?? {}).map(([id, p]) => ({ id, name: p.name, kind: p.kind, phones: p.phones ?? [], groups: p.groups ?? [], done: Object.keys(p.done ?? {}) })) });
+
+/** A person's notes, sorted into what is open, what was settled and what is done. */
+export function notesOf(person, summary) {
+  const done = person?.done ?? {}, open = [], agreed = [], closed = [];
+  for (const i of summary?.items ?? []) (done[i.id] || i.closed ? closed : i.type === 'open' ? open : agreed).push(i);
+  const latest = (a, b) => (b.date ?? '').localeCompare(a.date ?? '');
+  return { open: open.sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || latest(a, b)), agreed: agreed.sort(latest), closed: closed.sort(latest) };
+}
+
+/** The list in Drive, written when it changed since the last time from here. */
+let sending = Promise.resolve();
+export function sendPeople() {
+  sending = sending.catch(() => {}).then(async () => {
+    const text = JSON.stringify(phoneList(data.people));
+    if (!ui.token || localStorage.getItem(SENT) === text || (!data.people && !localStorage.getItem(SENT))) return;
+    await withToken(async () => {
+      const f = (await driveList(role('wa-people'), 'id'))[0];
+      const blob = new Blob([text], { type: 'application/json' });
+      if (f) await drive(`${UPLOAD}/${f.id}?uploadType=media&fields=id`, { method: 'PATCH', body: blob });
+      else await uploadFile('אנשים.json', 'application/json', blob, { role: 'wa-people' });
+    });
+    localStorage.setItem(SENT, text);
+  });
+  return sending;
+}
+
+/** The summaries, from Drive into ui.people (kept in memory only). Only files that changed are read again. */
+export async function loadSummaries() {
+  const st = (ui.people ??= { by: {} });
+  if (st.loading) return;
+  st.loading = true;
+  try {
+    const files = await withToken(() => driveList(role('wa-people-summary'), 'id,modifiedTime,appProperties'));
+    const by = {};
+    for (const f of files.sort((a, b) => a.modifiedTime.localeCompare(b.modifiedTime))) {
+      const id = f.appProperties?.person, had = st.by[id];
+      if (!data.people?.[id]) continue;
+      by[id] = had?.file === f.id && had.modified === f.modifiedTime ? had : { file: f.id, modified: f.modifiedTime, summary: await withToken(() => drive(`${DRIVE}/${f.id}?alt=media`)) };
+    }
+    st.by = by; st.error = null;
+  } catch (e) { st.error = e.message; }
+  st.loading = false; st.at = Date.now();
+}
+/** Called whenever the tab is drawn: reads when it was not read lately, never with a sign-in that ran out. */
+export function freshSummaries() {
+  if (!ui.token || ui.stale || !tokenFresh() || ui.people?.loading || Date.now() - (ui.people?.at ?? 0) < AGAIN) return;
+  loadSummaries().then(() => { if (ui.tab === 'people') render(); });
+}
+/** The summary of someone taken off the list goes to Drive's bin. */
+export async function dropSummary(id) {
+  const files = await withToken(() => driveList(role('wa-people-summary') + ` and appProperties has { key='person' and value='${id}' }`, 'id'));
+  for (const f of files) await withToken(() => drive(`${DRIVE}/${f.id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }));
+  if (ui.people) delete ui.people.by[id];
+}

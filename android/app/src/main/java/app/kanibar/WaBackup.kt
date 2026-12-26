@@ -96,13 +96,13 @@ object WaBackup {
      * A message from a nightly addition's messages.bin: [chat] and [sender] are jids as text
      * ("…@s.whatsapp.net", "…@lid", "…@g.us"); [sender] is set in groups only. [at] in ms.
      */
-    data class IncMessage(val chat: String, val fromMe: Boolean, val at: Long, val sender: String?, val path: String?, val mime: String?, val name: String?)
+    data class IncMessage(val chat: String, val fromMe: Boolean, val at: Long, val sender: String?, val path: String?, val mime: String?, val name: String?, val text: String? = null, val voice: Boolean = false)
 
     /**
      * The messages of a nightly addition's messages.bin: length-prefixed records of protobuf, the
      * messages inside in WhatsApp's WebMessageInfo form - 1 key {1 chat jid, 2 from me, 3 id},
      * 2 the message (3 image, 7 document, ... each with 2 its mime type, a document 8 its name),
-     * 3 the time in seconds, 5 the sender in a group, 38 the file on the phone. Found wherever
+     * its words in [words], 3 the time in seconds, 5 the sender in a group, 38 the file on the phone. Found wherever
      * they sit in a record; what does not parse is left out.
      */
     fun incrementMessages(bin: ByteArray): List<IncMessage> {
@@ -121,6 +121,8 @@ object WaBackup {
     /** A protobuf field: a number (varint or fixed) or bytes (maybe a message, maybe text). */
     private class PbField(val n: Int, val num: Long?, val bytes: ByteArray?) {
         val sub: List<PbField>? by lazy { bytes?.let { parse(it, 0, it.size) } }
+        /** Text a person wrote: it may have several lines. */
+        val said: String? get() = bytes?.toString(Charsets.UTF_8)?.takeIf { s -> s.isNotBlank() && s.none { (it < ' ' && it !in "\n\r\t") || it == '\uFFFD' } }
         val text: String? get() = bytes?.toString(Charsets.UTF_8)?.takeIf { s -> s.isNotEmpty() && s.none { it < ' ' || it == '�' } }
     }
 
@@ -181,7 +183,20 @@ object WaBackup {
         val media = fields.firstOrNull { it.n == 2 }?.sub?.firstNotNullOfOrNull { m -> m.sub?.takeIf { s -> s.any { it.n == 2 && it.text?.contains('/') == true } } }
         val mime = media?.firstOrNull { it.n == 2 }?.text
         val name = media?.firstOrNull { it.n == 8 }?.text
-        return IncMessage(chat, fromMe, seconds * 1000, sender, path, mime, name)
+        val body = fields.firstOrNull { it.n == 2 }?.sub?.let(::unwrap)
+        return IncMessage(chat, fromMe, seconds * 1000, sender, path, mime, name, body?.let(::words), body?.any { it.n == 8 } == true)
+    }
+
+    /** The message inside a disappearing one (40), one shown once (37) or a document with a caption (53): each holds it in its field 1. */
+    private fun unwrap(message: List<PbField>): List<PbField> =
+        message.firstOrNull { it.n == 40 || it.n == 37 || it.n == 53 }?.sub?.firstOrNull { it.n == 1 }?.sub ?: message
+
+    /** What was written: a text (1, or 6 with it in its field 1), or the caption of a picture (3: 3), a document (7: 20) or a video (9: 7). */
+    private fun words(message: List<PbField>): String? {
+        message.firstOrNull { it.n == 1 }?.said?.let { return it }
+        for ((kind, at) in listOf(6 to 1, 3 to 3, 7 to 20, 9 to 7))
+            message.firstOrNull { it.n == kind }?.sub?.firstOrNull { it.n == at }?.said?.let { return it }
+        return null
     }
 
     /** The first length-delimited [number] field of a protobuf message, or null. */
