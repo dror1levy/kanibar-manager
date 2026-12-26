@@ -3,12 +3,14 @@
 
 const UNIT = '(?:ק["״\'׳]?ג|קילו|קג|גרם|ליטר|ל\'|יח\'?|יחידות|יחידה|ארגזים|ארגז|קרטונים|קרטון|שקים|שק|שקיות|שקית|דליים|דלי|פחים|פח|חבילות|חבילה|בקבוקים|בקבוק|תבניות|תבנית|מגשים|מגש|קופסאות|קופסה|צנצנות|גלילים|גליל)';
 const NUMBER = '\\d+(?:[.,/]\\d+)?';
-const AFTER = new RegExp(`^(.+?)\\s+((?:x\\s*)?${NUMBER}\\s*${UNIT}?|${UNIT})$`);
+const AFTER = new RegExp(`^(.+?)\\s+((?:x\\s*)?${NUMBER}\\s*${UNIT}?|${UNIT}(?:\\s+${NUMBER})?)$`);
 const BEFORE = new RegExp(`^(${NUMBER}\\s*${UNIT}|${NUMBER})\\s+(.+)$`);
 const AMOUNT = new RegExp(`^(?:x\\s*)?${NUMBER}\\s*${UNIT}?$`);
 const HELLO = /^(היי|הי|שלום|בוקר טוב|ערב טוב|צהריים טובים|אהלן|תודה|תודה רבה|בבקשה)(\s+[א-ת]+)?[\s!.,:)]*$/;
 const ORDER = /^(להזמין|להביא|לקנות|לרכוש|צריך|חסר|חסרים|הזמנה|הזמנת|רשימת|מוצרים)(?=[\s:]|$)/;
 const NAMES = /^(חסר|חסרים|הזמנה|הזמנת|רשימת|רשימה|מוצרים)(?=\s|$)/;
+const BULLET = /^[-–•●▪*·✓☐]\s+/;
+const isWord = (l) => l.length <= 30 && !/\d/.test(l) && !/\s[-–]|[-–]\s/.test(l);
 const bare = (l) => l.replace(/^[-–•●▪*·✓☐]+\s+/, '').replace(/^\d+[.)]\s+/, '').trim();
 
 function product(line, group) {
@@ -18,32 +20,40 @@ function product(line, group) {
   return { group, name: m?.[1] ?? b?.[2] ?? first, amount: amount || (m?.[2] ?? b?.[1] ?? ''), note: amount ? '' : note };
 }
 
-/** A message written one product to a line, some of the lines headings: {title, list}, or null when it is not such a list. */
+/** A message written one product to a line, some of the lines headings: {title, list, guess}, or null when it is not such a list. */
 export function readLines(text) {
   const lines = String(text ?? '').split('\n').map((l) => l.trim());
   const full = lines.filter((l) => l && !HELLO.test(l));
   if (full.length < 4 || full.filter((l) => l.length > 60).length > full.length / 4) return null;
   const marked = (l) => /:$/.test(l) || /^([*_]).+\1:?$/.test(l);
-  const byMark = lines.some(marked);
-  const heads = (l, i) => (byMark ? marked(l) : l.length <= 30 && !/\d/.test(l) && !/\s[-–]|[-–]\s/.test(l) && !lines[i - 1] && !!lines[i + 1] && lines.slice(i + 1).includes(''));
+  // Products with a mark before each: what has none is a heading, whatever the empty lines.
+  const byBullet = lines.filter((l) => BULLET.test(l)).length >= Math.max(3, full.length / 2);
+  const byMark = !byBullet && lines.some(marked);
+  // Headings with an empty line on both sides; when most lines stand like that, it is only how the list was spaced.
+  const alone = (i) => !!lines[i] && !lines[i - 1] && !lines[i + 1], apart = lines.filter((l, i) => alone(i) && !HELLO.test(l)).length;
+  const byGap = !byBullet && !byMark && apart >= 2 && apart < full.length / 2;
+  const heads = (l, i) => (byBullet ? !BULLET.test(l) && l.length <= 40 : byGap ? alone(i) && isWord(l) && i < lines.length - 1 : byMark ? marked(l) : isWord(l) && !lines[i - 1] && !!lines[i + 1] && lines.slice(i + 1).includes(''));
   // Groups by blank lines alone: the last one has no blank line after it, so it is known by those before it.
-  const blocks = !byMark && lines.some((l, i) => l && heads(l, i));
-  let title = '', group = '';
+  const blocks = !byBullet && !byMark && !byGap && lines.some((l, i) => l && heads(l, i));
+  let title = '', group = '', headed = false, dropped = false;
   const list = [];
   lines.forEach((l, i) => {
     if (!l || HELLO.test(l)) return;
-    const word = l.length <= 30 && !/\d/.test(l) && !/\s[-–]|[-–]\s/.test(l);
     const name = l.replace(/^[*_]+|[*_:\s]+$/g, '');
     if (!list.length && !title && !group) {
       // The first line names the whole list when it says so, or when a heading or an empty line comes right after it.
       const next = lines.findIndex((x, n) => n > i && x);
-      if (next > 0 && !/\d/.test(l) && (NAMES.test(name) || next > i + 1 || heads(lines[next], next))) { title = name; return; }
+      if (next > 0 && !/\d/.test(l) && !BULLET.test(l) && (NAMES.test(name) || (next > i + 1 && !byBullet && !byGap && apart < full.length / 2) || heads(lines[next], next))) { title = name; dropped = !NAMES.test(name); return; }
     }
     const first = title && !list.length && !group;
-    if (heads(l, i) || (blocks && word && !!lines[i + 1] && (first || !lines[i - 1]))) group = name;
-    else list.push(product(bare(l), group));
+    // Right after a heading of its own comes a product, also one that stands alone.
+    if ((heads(l, i) && !(byGap && headed)) || (blocks && isWord(l) && !!lines[i + 1] && (first || !lines[i - 1]))) { group = name; headed = true; }
+    else { list.push(product(bare(l), group)); headed = false; }
   });
-  return list.length >= 4 ? { title, list } : null;
+  if (list.length < 4) return null;
+  // A guess: divided by empty lines alone, a first line taken for a title by its place, or not as many products as lines with a mark.
+  const guess = byBullet ? list.length !== lines.filter((l) => BULLET.test(l) && !HELLO.test(l)).length : !byMark && (!!group || dropped);
+  return { title, list, guess };
 }
 
 /** A note that holds the products in one sentence: "להזמין קמח, אורז 3, ...". */
@@ -57,21 +67,23 @@ export function readSentence(text) {
   return { title, list: parts.map((x) => product(x, '')) };
 }
 
+/** Where the phone cuts a long message (People.kept). */
+const CUT = 1500;
 const memo = new WeakMap();
-/** The products of a note, or null: {title, count, groups: [{name, rows: [{key, name, amount, note}]}]}. `key` marks a line that was ticked. */
+/** The products of a note, or null: {title, doubt, count, groups: [{name, rows: [{key, name, amount, note}]}]}. `key` marks a line that was ticked. */
 export function orderOf(i) {
   if (!memo.has(i)) memo.set(i, work(i));
   return memo.get(i);
 }
 function work(i) {
-  let title = '', list = i.list;
-  if (!(list?.length >= 2)) {
-    if (i.type !== 'open') return null;
-    const read = (i.from ?? []).map((m) => readLines(m.text)).filter(Boolean);
-    const got = read.length ? { title: read[0].title, list: read.flatMap((r) => r.list) } : readSentence(i.text);
-    if (!got) return null;
-    ({ title, list } = got);
-  }
+  if (i.type !== 'open' && !i.list) return null;
+  const from = i.from ?? [], read = from.map((m) => readLines(m.text)).filter(Boolean);
+  const lines = read.length ? { title: read[0].title, list: read.flatMap((r) => r.list), guess: read.some((r) => r.guess) || from.some((m) => m.text?.length >= CUT) } : null;
+  // Gemini's list is checked against the message: when the number of products differs, the message's own lines win if they are clear.
+  const own = i.list?.length >= 2 ? { title: '', list: i.list, guess: !!lines && lines.list.length !== i.list.length } : null;
+  const got = own && !(own.guess && !lines.guess) ? own : lines ?? readSentence(i.text);
+  if (!got) return null;
+  const { title, list } = got;
   const groups = new Map(), seen = new Map();
   for (const x of list) {
     const n = (seen.get(x.name) ?? 0) + 1, g = x.group || '';
@@ -79,7 +91,7 @@ function work(i) {
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push({ key: n > 1 ? `${x.name}#${n}` : x.name, name: x.name, amount: x.amount ?? '', note: x.note ?? '' });
   }
-  return { title: title || (i.list || i.text.length <= 50 ? i.text : 'רשימת מוצרים'), count: list.length, groups: [...groups].map(([name, rows]) => ({ name, rows })) };
+  return { doubt: !!got.guess, title: title || (i.list || i.text.length <= 50 ? i.text : 'רשימת מוצרים'), count: list.length, groups: [...groups].map(([name, rows]) => ({ name, rows })) };
 }
 
 /** The lines of an order as text for a message, those that `take` lets through. */

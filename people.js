@@ -11,6 +11,8 @@ import { supplierOptions } from './widgets.js';
 
 const KINDS = { employee: 'עובד/ת', supplier: 'ספק', partner: 'שותף', other: 'אחר' };
 const when = (ms) => new Date(ms).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+/** Without the year when it is this one. */
+const short = (iso) => (iso.slice(0, 4) === today().slice(0, 4) ? iso.slice(5).split('-').reverse().map(Number).join('.') : fmtDate(iso));
 const today = () => new Date().toLocaleDateString('sv');
 const summaryOf = (id) => ui.people?.by[id]?.summary;
 const keep = () => { save(); sendPeople().catch((e) => note('רשימת האנשים לא נשמרה לטלפון: ' + e.message)); render(); };
@@ -40,7 +42,7 @@ function overview() {
   const since = new Date(Date.now() - NEWS_DAYS * 864e5).toLocaleDateString('sv');
   const items = (side) => of.flatMap(({ id, p, n }) => n[side].map((i) => ({ id, p, i }))).filter((x) => side !== 'news' || !x.i.date || x.i.date >= since)
     .sort((a, b) => (side === 'news' ? (b.i.date ?? '').localeCompare(a.i.date ?? '') : byDue(a.i, b.i)));
-  const side = SIDES[ui.personSide] ? ui.personSide : 'me', shown = items(side), loaded = Object.keys(ui.people?.by ?? {}).length > 0;
+  const side = SIDES[ui.personSide] ? ui.personSide : 'me', shown = items(side), loaded = Object.keys(ui.people?.by ?? {}).length > 0 || (!!ui.people?.at && !ui.people.error);
   return h('div', { class: 'people' },
     h('div', { class: 'people-bar' },
       all.length ? (inAndroidApp() ? readNow() : refresh()) : null,
@@ -48,8 +50,8 @@ function overview() {
     all.length ? runLine() : null,
     ui.people?.error ? h('div', { class: 'msg error' }, h('span', { class: 'msg-text' }, 'הסיכומים לא נטענו: ' + ui.people.error)) : null,
     !all.length ? h('div', { class: 'card center' }, h('p', {}, 'כאן יהיה כל מה שצריך לטפל בו מהוואטסאפ עם האנשים של המסעדה.'), h('p', { class: 'muted' }, 'מוסיפים אדם עם מספר הטלפון שלו, ובכל בוקר הטלפון קורא את ההודעות החדשות.')) : [
-      h('div', { class: 'pp-sides' }, Object.entries(SIDES).map(([k, label]) => h('button', { class: k === side ? 'on' : '', 'aria-pressed': String(k === side), onclick: () => { ui.personSide = k; render(); } }, label, ' ', h('span', {}, items(k).length)))),
-      loaded || !ui.people?.loading ? null : h('p', { class: 'muted' }, 'טוען...'),
+      h('div', { class: 'pp-sides' }, Object.entries(SIDES).map(([k, label]) => h('button', { class: k === side ? 'on' : '', 'aria-pressed': String(k === side), onclick: () => { ui.personSide = k; render(); } }, label, ' ', loaded ? h('span', {}, items(k).length) : null))),
+      loaded ? null : h('p', { class: 'muted' }, ui.people?.loading ? 'טוען...' : ['הפריטים עוד לא נטענו. ', h('button', { class: 'link', onclick: () => { loadSummaries().then(render); render(); } }, 'לטעינה')]),
       shown.length ? notes(shown, true) : loaded ? h('p', { class: 'muted pp-none' }, NONE[side]) : null,
       h('h2', { class: 'pp-title' }, 'אנשים'),
       h('div', { class: 'pp-list' }, of.map(({ id, p, n }) => h('button', { class: 'person', onclick: () => go(id) }, face(id, p), h('b', {}, p.name),
@@ -115,7 +117,7 @@ function noteRow(id, p, i, named = false) {
     more.hidden = !now; main.setAttribute('aria-expanded', String(now));
   } }, h('span', { class: 'pn-text' }, i.text),
     h('span', { class: 'pn-meta' }, [named ? p.name : null, side === 'them' && i.who && !p.name.includes(i.who) ? 'מי: ' + i.who : null,
-      i.due ? h('span', { class: late ? 'pn-late' : null }, (late ? 'באיחור, עד ' : 'עד ') + fmtDate(i.due)) : i.date ? fmtDate(i.date) : null,
+      i.due ? h('span', { class: late ? 'pn-late' : null }, (late ? 'באיחור, עד ' : 'עד ') + short(i.due)) : i.date ? short(i.date) : null,
       i.type === 'agreed' && !closed ? 'סוכם' : null, i.closed ? 'נסגר לפי הצ\'אט' : null, i.voice ? h('span', { class: 'pn-voice', title: 'נלקח מתמלול אוטומטי של הודעה קולית' }, 'מהקלטה קולית') : null].filter(Boolean).map((x) => h('span', {}, x))));
   return h('li', { class: done ? 'done' : null },
     h('div', { class: 'pn-row' },
@@ -132,7 +134,7 @@ const mover = (id, i, side) => h('div', { class: 'pn-move' }, h('span', { class:
   h('button', { onclick: () => { ui.pnOpen?.delete(i.id); change(id, (now) => { now.moved = { ...now.moved, [i.id]: k }; }); } }, label)));
 
 const ticked = (p, i) => { const o = orderOf(i), t = p.ticks?.[i.id] ?? {}; return p.done?.[i.id] || i.closed ? o.count : o.groups.reduce((n, g) => n + g.rows.filter((r) => t[r.key]).length, 0); };
-const sender = (p, i) => (i.from?.length ? `${i.from[0].who}, ${sentShort(i.from[0].at)}` : [p.name, i.date ? fmtDate(i.date) : null].filter(Boolean).join(', '));
+const sender = (p, i) => (i.from?.length ? `${i.from[0].who}, ${sentShort(i.from[0].at)}` : [p.name, i.date ? short(i.date) : null].filter(Boolean).join(', '));
 const sentShort = (ms) => (new Date(ms).toLocaleDateString('sv') === today() ? 'היום ב-' + new Date(ms).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : when(ms));
 const progress = (n, of) => h('span', { class: 'po-bar' }, h('span', { style: `width:${Math.round((100 * n) / of)}%` }));
 
@@ -148,6 +150,8 @@ function orderCard(id, p, i) {
 function orderPage(id, p, i) {
   const o = orderOf(i), done = !!p.done?.[i.id], closed = done || !!i.closed, t = p.ticks?.[i.id] ?? {}, on = (r) => closed || !!t[r.key];
   const n = ticked(p, i), left = o.count - n, src = (ui.pnOpen ??= new Set()), send = ui.orderSend;
+  // Open from the start when the division is a guess, to compare with.
+  const shown = src.has(i.id) !== o.doubt;
   const mark = (rows, yes) => { if (i.closed) return; ui.orderSaid = null; change(id, (now) => {
     // From a list closed as a whole, every product counts as ticked.
     const all = o.groups.flatMap((g) => g.rows), was = now.done?.[i.id] ? Object.fromEntries(all.map((r) => [r.key, 1])) : { ...now.ticks?.[i.id] };
@@ -165,9 +169,10 @@ function orderPage(id, p, i) {
         h('div', {}, h('h2', {}, o.title), h('div', {}, sender(p, i))), h('b', { class: 'po-count' }, `${n}/${o.count}`)), progress(n, o.count)),
     h('div', { class: 'po-tools' },
       n && left ? h('button', { class: ui.orderLeft ? 'on' : '', 'aria-pressed': String(!!ui.orderLeft), onclick: () => { ui.orderLeft = !ui.orderLeft; render(); } }, 'רק מה שנשאר') : null,
-      h('button', { class: 'link', 'aria-expanded': String(src.has(i.id)), onclick: () => { if (src.has(i.id)) src.delete(i.id); else src.add(i.id); render(); } }, 'ההודעה המקורית'),
+      h('button', { class: 'link', 'aria-expanded': String(shown), onclick: () => { if (src.has(i.id)) src.delete(i.id); else src.add(i.id); render(); } }, 'ההודעה המקורית'),
       i.closed ? h('span', { class: 'muted small' }, 'נסגר לפי הצ\'אט') : left ? h('button', { class: 'link', onclick: () => change(id, (now) => { now.done = { ...now.done, [i.id]: Date.now() }; }) }, 'סגירת הרשימה') : null),
-    src.has(i.id) ? h('div', { class: 'card' }, details(id, p, i, sideOf(p, i), closed)) : null,
+    o.doubt ? h('p', { class: 'po-doubt' }, 'החלוקה למוצרים ולקבוצות היא ניחוש. כדאי להשוות להודעה המקורית לפני ששולחים.') : null,
+    shown ? h('div', { class: 'card' }, details(id, p, i, sideOf(p, i), closed)) : null,
     groups.map(({ g, rows }) => {
       const all = g.rows.every(on);
       return h('section', {},
@@ -190,12 +195,13 @@ function sendPanel(o, on, mark) {
   if (s.sent) return h('div', { class: 'po-send' }, h('b', {}, `לסמן את ${s.sent.length} המוצרים ששלחת?`),
     h('div', { class: 'po-acts' }, h('button', { class: 'primary', onclick: () => { ui.orderSend = null; mark(s.sent, true); } }, 'סימון'), h('button', { onclick: close }, 'לא עכשיו')));
   const rows = open.filter((g) => !s.off.includes(g.name)).flatMap((g) => g.rows.filter((r) => !on(r)));
-  const text = encodeURIComponent('היי, אשמח להזמין:\n\n' + orderText(o, (r, g) => !on(r) && !s.off.includes(g.name)));
+  const words = 'היי, אשמח להזמין:\n\n' + orderText(o, (r, g) => !on(r) && !s.off.includes(g.name)), text = encodeURIComponent(words);
   const to = (label, phone) => h('a', { class: 'po-to' + (rows.length ? '' : ' off'), href: rows.length ? `https://wa.me/${phone}?text=${text}` : null, target: '_blank', rel: 'noopener', onclick: () => { if (rows.length) setTimeout(() => { s.sent = rows; render(); }, 400); } }, label);
   const sups = Object.values(data.people ?? {}).filter((x) => x.kind === 'supplier' && x.phones?.length).sort((a, b) => a.name.localeCompare(b.name, 'he'));
   return h('div', { class: 'po-send' },
     h('div', { class: 'po-line' }, h('b', {}, `שליחת ${rows.length} מוצרים בוואטסאפ`), h('button', { class: 'link', onclick: close }, 'ביטול')),
     open.length > 1 ? h('div', { class: 'po-pick' }, open.map((g) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !s.off.includes(g.name), onchange: (e) => { s.off = e.target.checked ? s.off.filter((x) => x !== g.name) : [...s.off, g.name]; render(); } }), name(g)))) : null,
+    rows.length ? h('div', { class: 'po-words', tabindex: '0', 'aria-label': 'ההודעה שתישלח' }, words) : null,
     h('div', { class: 'po-whom' }, sups.map((x) => to(x.name, x.phones[0])), to(sups.length ? 'מישהו אחר' : 'בחירת איש קשר בוואטסאפ', '')));
 }
 

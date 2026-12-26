@@ -1,0 +1,54 @@
+// The ways people write a list of products, with invented products: deno test --allow-read tests/
+// A way of writing that came out wrong on real data joins here, its shape kept and its words replaced.
+import { orderOf, orderText, readLines, readSentence } from '../orders.js';
+
+const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
+/** heading -> how many products are under it */
+const sizes = (r) => { const out = {}; for (const x of r.list) out[x.group] = (out[x.group] ?? 0) + 1; return out; };
+const HEADS = { שתייה: 6, רטבים: 5, מקרר: 9, לחמניות: 2, ניקיון: 7 };
+const some = (n, mark = '') => Array.from({ length: n }, (_, k) => mark + ['אננס', 'מלח ים – גס', 'חרדל', 'סודה - גדולה', 'קולה 6'][k % 5]).join('\n');
+const written = (title, gap, mark) => title + Object.entries(HEADS).map(([head, n]) => head + gap + some(n, mark)).join('\n\n');
+
+Deno.test('a star before each product, headings with nothing, empty lines around them (29 products, 2026-12-26)', () => {
+  for (const title of ['מוצרים חסרים למסעדה\n\n', 'רשימה למחר\n\n', '', 'היי\n\n']) {
+    const r = readLines(written(title, '\n\n', '* '));
+    same([r.list.length, sizes(r), r.guess], [29, HEADS, false]);
+  }
+  const r = readLines(written('מוצרים חסרים למסעדה\n\n', '\n\n', '* '));
+  same([r.title, r.list[1]], ['מוצרים חסרים למסעדה', { group: 'שתייה', name: 'מלח ים', amount: '', note: 'גס' }]);
+});
+Deno.test('other marks before a product', () => { for (const mark of ['- ', '• ', '– ']) same(sizes(readLines(written('חסרים\n', '\n', mark))), HEADS); });
+Deno.test('headings with a colon or in stars', () => {
+  const r = readLines('חסרים\n\nירקות:\nעגבניות 2 ארגזים\nחסה\n\nרטבים:\nמיונז 2 דליים - הגדול\nחרדל\nתודה');
+  same([sizes(r), r.guess, r.list[0].amount, r.list[2].note], [{ ירקות: 2, רטבים: 2 }, false, '2 ארגזים', 'הגדול']);
+  same(sizes(readLines('*ירקות*\nעגבניות\nחסה\n*רטבים*\nמיונז\nחרדל')), { ירקות: 2, רטבים: 2 });
+});
+Deno.test('divided by empty lines alone: divided, and said to be a guess', () => {
+  for (const gap of ['\n', '\n\n']) { const r = readLines(written('מוצרים חסרים\n\n', gap, '')); same([sizes(r), r.guess], [HEADS, true]); }
+});
+Deno.test('no headings: no product is taken for one, and none is lost', () => {
+  same(readLines('חסרים\nעגבניות\nחסה\nמיונז\nחרדל').guess, false);
+  const r = readLines('עגבניות\n\nחסה\n\nמיונז\n\nחרדל\n\nסבון');
+  same([r.title, r.list.map((x) => x.name)], ['', ['עגבניות', 'חסה', 'מיונז', 'חרדל', 'סבון']]);
+});
+Deno.test('amounts', () => {
+  const r = readSentence('להזמין מוצרלה קרטון 1, קמח שק, אורז 3, 2 ק"ג לימון, סודה x4');
+  same(r.list.map((x) => [x.name, x.amount]), [['מוצרלה', 'קרטון 1'], ['קמח', 'שק'], ['אורז', '3'], ['לימון', '2 ק"ג'], ['סודה', 'x4']]);
+});
+Deno.test('what is not a list', () => {
+  same(readLines('היי\nאני לא יכול להגיע ביום ראשון בגלל שיש לי משהו חשוב שקשור לבית\nאפשר מחר?'), null);
+  same(readSentence('להחליף מקרר בסניף'), null);
+  same(orderOf({ type: 'info', text: 'להזמין א, ב, ג', from: [] }), null);
+});
+Deno.test("Gemini's list is checked against the message", () => {
+  const text = written('חסרים\n\n', '\n\n', '* '), list = (n) => Array.from({ length: n }, (_, k) => ({ group: 'א', name: 'מוצר ' + k, amount: '', note: '' }));
+  const note = (n, words) => ({ type: 'open', text: 'חסרים', list: list(n), from: [{ text: words }] });
+  same([orderOf(note(29, text)).groups.length, orderOf(note(29, text)).doubt], [1, false]);
+  same([orderOf(note(31, text)).count, orderOf(note(31, text)).groups.length, orderOf(note(31, text)).doubt], [29, 5, false]);
+  same([orderOf(note(5, written('חסרים\n\n', '\n', ''))).count, orderOf(note(5, written('חסרים\n\n', '\n', ''))).doubt], [5, true]);
+  same(orderOf(note(5, 'הקלטה בלי שורות')).doubt, false);
+});
+Deno.test('a product written twice is ticked by itself, and the words to send', () => {
+  const o = orderOf({ type: 'open', text: 'להזמין חסה, לימון 2, חסה', from: [] });
+  same([o.groups[0].rows.map((r) => r.key), orderText(o, (r) => r.key !== 'חסה')], [['חסה', 'לימון', 'חסה#2'], 'לימון 2\nחסה']);
+});
