@@ -108,6 +108,12 @@ class WhatsAppBackup(private val context: Context) {
      */
     fun backupAt(): Long? = backupFiles()?.let { (full, adds) -> maxOf(full.lastModified(), adds.maxOfOrNull { it.lastModified() } ?: 0L) }
 
+    /** A backup made after [after] is there and whole: its size stood still between two looks. */
+    fun madeAfter(after: Long, sizeBefore: Long): Pair<Boolean, Long> {
+        val size = backupFiles()?.let { (full, adds) -> (adds + full).filter { it.lastModified() > after }.sumOf { it.length() } } ?: 0L
+        return (size > 0 && size == sizeBefore) to size
+    }
+
     /** The full copy and the nightly additions made after it (oldest first), or null with no backup. */
     private fun backupFiles(): Pair<File, List<File>>? {
         val dbs = File(folder, "Databases")

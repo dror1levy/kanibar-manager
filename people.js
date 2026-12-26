@@ -59,18 +59,27 @@ const readNow = () => {
 };
 const LATE = 90000;
 const late = () => waiting() && Date.now() - ui.waAsked > LATE;
+/** Why the button read the last backup and not one made now (WaBackupService). */
+const PRESS = {
+  off: 'כדי שהכפתור יביא גם את ההודעות מהרגע, צריך לאשר פעם אחת בטלפון גיבוי בלחיצה.',
+  nowifi: 'בלי Wi-Fi הכפתור לא מפעיל גיבוי חדש, וקורא את האחרון.',
+  busy: 'וואטסאפ עוד מעלה את הגיבוי ל-Google. גיבוי חדש יתאפשר כשיסיים.',
+  failed: 'גיבוי חדש לא הצליח הפעם, ונקרא האחרון.',
+};
 /** What the phone is doing, or up to when the summaries are true. */
 function runLine() {
   const r = ui.waRun, app = inAndroidApp();
   const say = (...x) => h('p', { class: 'muted small run-line', role: 'status' }, ...x);
   if (late()) return say('הטלפון עוד לא התחיל לקרוא. ', app ? h('a', { class: 'link', href: WA_SCREEN }, 'לבדיקה במסך הוואטסאפ') : null);
   if (waiting()) return say('הטלפון מתחיל לקרוא את ההודעות...');
+  if (running() && r.state === 'backup') return say('וואטסאפ מכין גיבוי חדש, בערך דקה. אפשר להמשיך לעבוד.');
   if (running()) return say(r.of ? `הטלפון קורא ומסכם: ${r.done} מתוך ${r.of}. אפשר להמשיך לעבוד.` : 'הטלפון קורא את ההודעות. אפשר להמשיך לעבוד.');
   if (!r) return app ? null : say('קריאת הודעות חדשות מפעילים מהאפליקציה בטלפון.');
   if (r.state !== 'done') return say('הקריאה האחרונה נעצרה באמצע. הטלפון ינסה שוב לבד' + (app ? ', או בלחיצה על הכפתור.' : '.'));
   return h('div', { class: 'run-line' },
     r.error ? say(r.error) : ui.waAsked && !r.updated ? say('אין הודעות חדשות לסכם.') : null,
-    r.backup ? say(`נכון לגיבוי וואטסאפ מ-${when(r.backup)}. `, app ? 'להודעות חדשות יותר: בוואטסאפ, הגדרות, צ\'אטים, גיבוי צ\'אטים, "גיבוי", ואז שוב הכפתור כאן.' : 'קריאה חדשה מפעילים מהאפליקציה בטלפון.') : null);
+    r.backup ? say(`נכון לגיבוי וואטסאפ מ-${when(r.backup)}. `, app ? PRESS[r.press] : 'קריאה חדשה מפעילים מהאפליקציה בטלפון.',
+      app && (r.press === 'off' || r.press === 'failed') ? [' ', h('a', { class: 'link', href: WA_SCREEN }, 'למסך הוואטסאפ')] : null) : null);
 }
 
 /** One note: its words, who and when, the quote it was taken from, and a tick when it is done. */

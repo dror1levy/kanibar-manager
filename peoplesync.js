@@ -69,13 +69,13 @@ export function freshSummaries() {
   if (!ui.token || ui.stale || !tokenFresh() || ui.people?.loading || Date.now() - (ui.people?.at ?? 0) < AGAIN) return;
   loadSummaries().then(() => { if (ui.tab === 'people') render(); });
 }
-/** How the phone's last run went, into ui.waRun: {state: running/retry/done, at, backup, done, of, updated, error}. */
+/** How the phone's last run went, into ui.waRun: {state: backup/running/retry/done, at, backup, done, of, updated, error, press: how the button's backup went}. */
 async function loadRun() {
   const f = (await withToken(() => driveList(role('wa-people-run'), 'id')))[0];
   if (f) ui.waRun = await withToken(() => drive(`${DRIVE}/${f.id}?alt=media`));
 }
 /** The phone says it is reading; one that was not heard from for long was stopped. */
-export const running = () => ui.waRun?.state === 'running' && Date.now() - ui.waRun.at < 15 * 60000;
+export const running = () => ['backup', 'running'].includes(ui.waRun?.state) && Date.now() - ui.waRun.at < 15 * 60000;
 /** The button was pressed and the phone has not answered yet. */
 export const waiting = () => !!ui.waAsked && !(ui.waRun?.at > ui.waAsked);
 const LOOK = 6000;

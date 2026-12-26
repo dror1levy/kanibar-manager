@@ -100,12 +100,14 @@ fun siteIntent(context: Context, sent: Boolean): Intent =
 class WhatsAppActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The people tab's button (WA_NOW in importer.js): starts the reading and goes straight back to the site. When something
-        // is not set up yet, the screen opens to do it.
+        // The people tab's button (WA_NOW in importer.js): has WhatsApp make a backup when it can (WaBackupService), starts the
+        // reading and goes straight back to the site. When something is not set up yet, the screen opens to do it.
         if (savedInstanceState == null && intent?.data?.getQueryParameter("now") == "1") {
             if (PeopleWorker.ready(applicationContext)) {
+                val why = WaBackupService.start(applicationContext)
+                if (why == null) { finish(); return }
                 lifecycleScope.launch {
-                    val ok = runCatching { PeopleWorker.now(applicationContext) }.isSuccess
+                    val ok = runCatching { PeopleWorker.now(applicationContext, why, 0L) }.isSuccess
                     Toast.makeText(applicationContext, if (ok) R.string.people_now else R.string.people_now_failed, Toast.LENGTH_SHORT).show()
                     finish()
                 }
@@ -393,12 +395,18 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: (sent: Boolean) -> Unit) 
             item {
                 val people = remember { PeopleSettings(context.applicationContext) }
                 var on by remember { mutableStateOf(people.on) }
+                var presses by remember { mutableStateOf(WaBackupService.on) }
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { presses = WaBackupService.on }
                 Section(stringResource(R.string.people_title), trailing = {
                     Switch(checked = on, enabled = on || (hasKey && reads), onCheckedChange = { on = it; people.on = it; WhatsAppDailyWorker.schedule(context); PeopleWorker.start(context.applicationContext) })
                 }) {
                     Hint(stringResource(R.string.people_hint))
                     if (!hasKey || !reads) Hint(stringResource(R.string.people_need_key))
                     people.status()?.let { s -> Hint(stringResource(R.string.people_last, timeText(s.at), listOfNotNull(stringResource(R.string.people_done, s.people), s.error).joinToString(" · "))) }
+                    if (on) {
+                        Hint(stringResource(if (presses) R.string.backup_on else R.string.backup_off))
+                        if (!presses) Button(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_open_settings)) }
+                    }
                     if (on) TextButton(onClick = { PeopleWorker.start(context.applicationContext) }) { Text(stringResource(R.string.wa_auto_run_now)) }
                 }
             }

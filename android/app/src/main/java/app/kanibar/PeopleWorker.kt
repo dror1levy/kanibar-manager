@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -44,6 +45,8 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     private var backup = 0L
     private var done = 0
     private var of = 0
+    /** How the site's button went ([WaBackupService]), or empty for a run by itself. */
+    private var press = params.inputData.getString(PRESS).orEmpty()
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val wa = WhatsAppBackup(ctx)
@@ -69,6 +72,12 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 
     private suspend fun run(wa: WhatsAppBackup, key: String): Result {
+        // A backup that was just asked for (WaBackupService): about 45 seconds. One that does not come leaves the last one to read.
+        val after = inputData.getLong(AFTER, 0L)
+        if (press == WaBackupService.MADE || press == WaBackupService.BUSY) {
+            report("backup")
+            if (!waitForBackup(wa, after)) press = WaBackupService.FAILED
+        }
         backup = wa.backupAt() ?: 0L
         report("running")
         val people = drive.call { it.people() }?.let(People::parse).orEmpty().filter { People.sources(it).isNotEmpty() }
@@ -142,6 +151,18 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         return portion.map { m -> words[m]?.let { m.copy(text = it) } ?: m }
     }
 
+    private suspend fun waitForBackup(wa: WhatsAppBackup, after: Long): Boolean {
+        val end = SystemClock.elapsedRealtime() + BACKUP
+        var size = -1L
+        while (SystemClock.elapsedRealtime() < end) {
+            val (ready, now) = wa.madeAfter(after, size)
+            if (ready) return true
+            size = now
+            delay(4000)
+        }
+        return false
+    }
+
     /** [more]: another run goes on from here, so for the site it is not over. */
     private suspend fun finish(people: Int, error: String?, more: Boolean = false): Result {
         settings.saveStatus(people, error)
@@ -152,7 +173,7 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     /** Leaves in Drive how the run stands. The summaries do not depend on it, so a failure here stops nothing. */
     private suspend fun report(state: String, updated: Int = 0, error: String? = null) {
         val run = JSONObject().put("v", 1).put("state", state).put("at", System.currentTimeMillis()).put("backup", backup)
-            .put("done", done).put("of", of).put("updated", updated).put("error", error ?: "")
+            .put("done", done).put("of", of).put("updated", updated).put("error", error ?: "").put("press", press)
         try { drive.call { it.saveRun(run) } } catch (e: CancellationException) { throw e } catch (e: Exception) { android.util.Log.w(TAG, "the site was not told: ${e.javaClass.simpleName}") }
     }
 
@@ -170,6 +191,10 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val PAUSE = 5000L
         /** No new request after this long: Android stops a background run at about ten minutes. */
         private const val RUN = 6 * 60_000L
+        /** The longest wait for a new backup of WhatsApp. */
+        private const val BACKUP = 150_000L
+        private const val PRESS = "press"
+        private const val AFTER = "after"
 
         /** Summarizes what is new, after a run already going. Nothing while it is off. */
         fun start(context: Context) {
@@ -180,18 +205,20 @@ class PeopleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         fun ready(context: Context): Boolean =
             PeopleSettings(context).on && ReaderSettings(context).hasKey && WhatsAppBackup(context).run { canRead && hasKey }
 
-        /** The site's button: at once, also when an earlier run waits to try again. One that is reading now is left to finish. */
-        suspend fun now(context: Context) = withContext(Dispatchers.IO) {
+        /** The site's button, after [press] went as it did: at once, also when an earlier run waits to try again. One that is
+         *  reading now is left to finish. A backup asked for is waited for until there is one from [after]. */
+        suspend fun now(context: Context, press: String, after: Long) = withContext(Dispatchers.IO) {
             val runs = WorkManager.getInstance(context).getWorkInfosForUniqueWork(NAME).get().map { it.state }
             when {
-                WorkInfo.State.RUNNING !in runs -> enqueue(context, ExistingWorkPolicy.REPLACE)
-                WorkInfo.State.BLOCKED !in runs -> enqueue(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
+                WorkInfo.State.RUNNING !in runs -> enqueue(context, ExistingWorkPolicy.REPLACE, press, after)
+                WorkInfo.State.BLOCKED !in runs -> enqueue(context, ExistingWorkPolicy.APPEND_OR_REPLACE, press, after)
             }
         }
 
-        private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
+        private fun enqueue(context: Context, policy: ExistingWorkPolicy, press: String = "", after: Long = 0L) {
             WorkManager.getInstance(context).enqueueUniqueWork(NAME, policy,
                 OneTimeWorkRequestBuilder<PeopleWorker>()
+                    .setInputData(workDataOf(PRESS to press, AFTER to after))
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES).build())
         }
