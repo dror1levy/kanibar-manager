@@ -12,9 +12,12 @@ import { render, same, ui } from './state.js';
 const PLACE = ['tab', 'platform', 'ptab', 'supplier', 'supProduct', 'meatReport', 'person', 'personOrder'];
 const PLACE_KEEP = ['f', 'search', 'showAll', 'hiddenSuppliers', 'supPick', 'supMeasure', 'supSel'];
 const pickUi = (keys) => Object.fromEntries(keys.map((k) => [k, ui[k] ?? null]));
-const layers = () => [ui.psheet, ui.viewer, ui.viewer?.big, ui.compare, ui.dialog].filter(Boolean).length;
+/** A choice or a form over an order (orderpage.js). */
+const overOrder = () => ui.tab === 'people' && !!ui.personOrder && !!(ui.placeForm || ui.orderMove || ui.orderSend);
+const layers = () => [ui.psheet, ui.viewer, ui.viewer?.big, ui.compare, ui.dialog, overOrder()].filter(Boolean).length;
 function closeTop() {
-  if (ui.dialog) ui.dialog = null;
+  if (overOrder()) ui.placeForm = ui.orderMove = ui.orderSend = null;
+  else if (ui.dialog) ui.dialog = null;
   else if (ui.compare) closeCompare();
   else if (ui.viewer?.big) ui.viewer.big = false;
   else if (ui.viewer) closeViewer();

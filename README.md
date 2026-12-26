@@ -56,6 +56,7 @@ the data is kept.
 | `income.js` | The platforms tab |
 | `meattab.js` | The meat tab: what the sales report (דוח פריטים from the POS) says was sold, in kilos, against what the invoices say was bought, and the same for the buns. The rules of the report itself are in meat.js |
 | `people.js` | The people tab: what the WhatsApp chats ask for by whose move it is, orders to tick and send, and a page for each person |
+| `orderpage.js` | An order on its own page: products by supplier or category, dragging, sending |
 | `orders.js` | The products of an order in a chat: its groups and lines, and its words for a supplier (tests: `tests/orders.test.js`) |
 | `peoplesync.js` | The people tab's data in Drive: the list the phone reads and the summaries it leaves |
 | `people.json` | The prompt, the answer's shape and the models of the chat summaries, for the Android app |

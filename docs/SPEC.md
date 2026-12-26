@@ -147,7 +147,10 @@ use the content and people may read it: everyone's chats go to the free Gemini).
   a supplier of the tab, WhatsApp opens with the words, and he sends it himself. The products come from Gemini (`list` in the item: `group, name, amount, note`); for an item
   without it they are worked out from the message's own lines (`readLines`), or from the note's words (`readSentence`). A mark before a line makes it a product; empty lines are gone by only
   when there is nothing else, and then the page says that the division is a guess and opens the message beside it (`doubt`). Gemini's list is compared with the message's lines, and when the
-  numbers differ the lines win if they are clear. The words to a supplier are shown before sending. Ways of writing are kept as tests in `tests/orders.test.js`. An order that somebody sent is the owner's to do, one that he sent waits for them.
+  numbers differ the lines win if they are clear. The words to a supplier are shown before sending. Ways of writing are kept as tests in `tests/orders.test.js`.
+- **Suppliers and categories of orders** (owner, 2026-12-26; `orderpage.js`): his own list, `data.orderPlaces` (id -> `name, sells, phone, n`), never in the code. The order page shows the products under them, and the rest under
+  "עוד לא שויכו" by the message's headings. A product is moved by dragging (its handle, a long press, a mouse) onto big squares that come up at the bottom, or by a press on the handle, for several together or a whole heading.
+  Where it was put is kept by its name for every order (`data.productPlace`: name -> id, '' for none). One never moved goes by the words of `sells` (`placeOf`). Each has a button that sends only its own. An order that somebody sent is the owner's to do, one that he sent waits for them.
 - **On the phone:** off until the switch in the WhatsApp screen is turned on. Every morning, after the night's backup (or "run now"),
   the new messages of those chats, the owner's too, go to Gemini with the notes so far; the first time, 90 days back. Numbers
   of 6 digits and more are taken out of the text before sending (`People.scrub`). What is saved of them is below.

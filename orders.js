@@ -83,7 +83,10 @@ function work(i) {
   const own = i.list?.length >= 2 ? { title: '', list: i.list, guess: !!lines && lines.list.length !== i.list.length } : null;
   const got = own && !(own.guess && !lines.guess) ? own : lines ?? readSentence(i.text);
   if (!got) return null;
-  const { title, list } = got;
+  const { title } = got;
+  // An amount that came in another message is only in the note's own words.
+  const told = got === lines ? readSentence(i.text)?.list ?? [] : [];
+  const list = got.list.map((x) => (x.amount ? x : { ...x, amount: told.find((y) => y.name === x.name)?.amount ?? '' }));
   const groups = new Map(), seen = new Map();
   for (const x of list) {
     const n = (seen.get(x.name) ?? 0) + 1, g = x.group || '';
@@ -94,8 +97,28 @@ function work(i) {
   return { doubt: !!got.guess, title: title || (i.list || i.text.length <= 50 ? i.text : 'רשימת מוצרים'), count: list.length, groups: [...groups].map(([name, rows]) => ({ name, rows })) };
 }
 
-/** The lines of an order as text for a message, those that `take` lets through. */
+/** The lines of an order as text for a message, those that `take` lets through; with headings when there is more than one. */
 export function orderText(order, take = () => true) {
-  return order.groups.map((g) => ({ name: g.name, rows: g.rows.filter((r) => take(r, g)) })).filter((g) => g.rows.length)
-    .map((g) => [g.name ? `*${g.name}*` : null, ...g.rows.map((r) => r.name + (r.amount ? ` ${r.amount}` : '') + (r.note ? ` (${r.note})` : ''))].filter(Boolean).join('\n')).join('\n\n');
+  const groups = order.groups.map((g) => ({ name: g.name, rows: g.rows.filter((r) => take(r, g)) })).filter((g) => g.rows.length);
+  return groups.map((g) => [g.name && groups.length > 1 ? `*${g.name}*` : null, ...g.rows.map((r) => r.name + (r.amount ? ` ${r.amount}` : '') + (r.note ? ` (${r.note})` : ''))].filter(Boolean).join('\n')).join('\n\n');
+}
+
+/** A Hebrew word down to what its forms share: לחמניות, לחמנייה -> לחמנ. Enough for telling kinds of products, no more. */
+const FINAL = { ם: 'מ', ן: 'נ', ץ: 'צ', ף: 'פ', ך: 'כ' };
+const root = (w) => w.replace(/["'״׳]/g, '').replace(/(ייה|יות|ות|ים|יה|ה|(?<=.{4})ת)$/, '').replace(/[םןץףך]/g, (c) => FINAL[c]).replace(/(?<=.)ו/g, '');
+const roots = (text) => String(text ?? '').split(/[\s,/.()\-–]+/).filter((w) => w && !/^(מוצר|מוצרי|מוצרים|סוגי|כל|של|עם|בלי|או|שונות)$/.test(w)).map((w) => root(w.replace(/^ו(?=.{4})/, ''))).filter((w) => w.length >= 2);
+const alike = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
+/**
+ * Under which supplier or category a product goes: where the owner put it, or else the one whose kinds of products its name says,
+ * and then the one its heading in the message says. null when none. `key`: the product's name in `kept`; '' there is none, by his choice.
+ */
+export function placeOf(name, heading, places, kept, key) {
+  const own = kept?.[key];
+  if (own === '') return null;
+  if (own && places.some((p) => p.id === own)) return own;
+  for (const words of [roots(name), roots(heading)]) {
+    const hit = places.find((p) => roots(p.sells || p.name).some((k) => words.some((w) => alike(k, w))));
+    if (hit) return hit.id;
+  }
+  return null;
 }
