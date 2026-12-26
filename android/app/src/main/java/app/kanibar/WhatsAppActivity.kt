@@ -104,9 +104,9 @@ class WhatsAppActivity : ComponentActivity() {
         // reading and goes straight back to the site. When something is not set up yet, the screen opens to do it.
         if (savedInstanceState == null && intent?.data?.getQueryParameter("now") == "1") {
             if (PeopleWorker.ready(applicationContext)) {
-                val why = WaBackupService.start(applicationContext)
-                if (why == null) { finish(); return }
                 lifecycleScope.launch {
+                    val why = WaBackupService.start(applicationContext)
+                    if (why == null) { finish(); return@launch }
                     val ok = runCatching { PeopleWorker.now(applicationContext, why, 0L) }.isSuccess
                     Toast.makeText(applicationContext, if (ok) R.string.people_now else R.string.people_now_failed, Toast.LENGTH_SHORT).show()
                     finish()
@@ -404,7 +404,11 @@ private fun WhatsAppScreen(onBack: () -> Unit, onSite: (sent: Boolean) -> Unit) 
                     if (!hasKey || !reads) Hint(stringResource(R.string.people_need_key))
                     people.status()?.let { s -> Hint(stringResource(R.string.people_last, timeText(s.at), listOfNotNull(stringResource(R.string.people_done, s.people), s.error).joinToString(" · "))) }
                     if (on) {
-                        Hint(stringResource(if (presses) R.string.backup_on else R.string.backup_off))
+                        val stopped = !presses && remember(presses) { WaBackupService.allowed(context) }
+                        Hint(stringResource(if (presses) R.string.backup_on else if (stopped) R.string.backup_stopped else R.string.backup_off))
+                        // Xiaomi closes apps in the background, and starts a service again only for those allowed here.
+                        val autostart = remember { Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity") }
+                        if (Build.MANUFACTURER.equals("xiaomi", true)) OutlinedButton(onClick = { runCatching { context.startActivity(autostart) } }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_autostart)) }
                         if (!presses) Button(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_open_settings)) }
                     }
                     if (on) TextButton(onClick = { PeopleWorker.start(context.applicationContext) }) { Text(stringResource(R.string.wa_auto_run_now)) }

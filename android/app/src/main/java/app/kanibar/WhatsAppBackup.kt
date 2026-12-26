@@ -179,9 +179,11 @@ class WhatsAppBackup(private val context: Context) {
         try {
             val out = LinkedHashMap<List<Any>, People.Message>()
             fun add(source: String, at: Long, fromMe: Boolean, who: String?, text: String?, voice: Boolean, path: String?, mime: String?) {
-                if (at <= (since[source] ?: return) || (text.isNullOrBlank() && !voice)) return
+                val visual = !voice && path != null && People.look(mime) != null
+                if (at <= (since[source] ?: return) || (text.isNullOrBlank() && !voice && !visual)) return
                 // The same message may be in the full copy (to the millisecond) and in an addition (to the second).
-                out.putIfAbsent(listOf(source, at / 1000, fromMe, text.orEmpty()), People.Message(source, at, if (fromMe) People.OWNER else who ?: "?", text.orEmpty(), voice && text.isNullOrBlank(), path, mime))
+                // Pictures sent together have the same second, and are told apart by their files.
+                out.putIfAbsent(listOf(source, at / 1000, fromMe, text.orEmpty(), if (visual) path!!.substringAfterLast('/') else ""), People.Message(source, at, if (fromMe) People.OWNER else who ?: "?", text.orEmpty(), voice && text.isNullOrBlank(), if (voice || visual) path else null, if (voice || visual) mime else null))
             }
             fun nameOf(phone: String?) = phone?.let { names[it] ?: "…${it.takeLast(4)}" }
             val known = Known()
@@ -202,14 +204,14 @@ class WhatsAppBackup(private val context: Context) {
                 fun sender(row: Long) = phones.getOrPut(row) {
                     known.ids[row] ?: db.rawQuery("SELECT raw_string FROM jid WHERE _id = $row", null).use { c -> if (c.moveToFirst()) c.getString(0)?.let(known::phone) else null }
                 }
-                // Type 2 is a voice message (or a sound file), 7 WhatsApp's own notices.
+                // Type 2 is a voice message (or a sound file), 7 WhatsApp's own notices, 13 a moving GIF.
                 db.rawQuery("SELECT m.chat_row_id, m.sender_jid_row_id, m.timestamp, m.from_me, m.text_data, m.message_type, ${if (media) "mm.file_path, mm.mime_type" else "NULL, NULL"} FROM message m " +
                     (if (media) "LEFT JOIN message_media mm ON mm.message_row_id = m._id " else "") + "WHERE m.chat_row_id IN (${chats.keys.joinToString()}) AND m.timestamp > ? AND m.message_type != 7",
                     arrayOf((since.values.minOrNull() ?: 0L).toString())).use { c ->
                     while (c.moveToNext()) {
                         val source = chats.getValue(c.getLong(0))
                         val phone = if (source.startsWith("p:")) source.drop(2) else if (c.isNull(1)) null else sender(c.getLong(1))
-                        add(source, c.getLong(2), c.getInt(3) == 1, nameOf(phone), c.getString(4), c.getInt(5) == 2, c.getString(6), c.getString(7))
+                        add(source, c.getLong(2), c.getInt(3) == 1, nameOf(phone), c.getString(4), c.getInt(5) == 2, c.getString(6), if (c.getInt(5) == 13) null else c.getString(7))
                     }
                 }
             }

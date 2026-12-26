@@ -1,10 +1,12 @@
 package app.kanibar
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
@@ -92,14 +94,27 @@ class WaBackupService : AccessibilityService() {
         const val BUSY = "busy"
         const val FAILED = "failed"
         const val OFF = "off"
+        /** Turned on, but the phone closed it and did not start it again. */
+        const val STOPPED = "stopped"
         const val NO_WIFI = "nowifi"
 
         @Volatile private var instance: WaBackupService? = null
         val on: Boolean get() = instance != null
 
+        /** Turned on in the phone's settings, whether or not it is running. */
+        fun allowed(context: Context): Boolean {
+            val me = ComponentName(context, WaBackupService::class.java)
+            return Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().split(':').any { ComponentName.unflattenFromString(it) == me }
+        }
+
         /** Starts it. Null when it did, or else why not. Only on Wi-Fi: WhatsApp goes on to upload its backup to Google, gigabytes. */
-        fun start(context: Context): String? {
-            val service = instance ?: return OFF
+        suspend fun start(context: Context): String? {
+            if (instance == null) {
+                if (!allowed(context)) return OFF
+                // The app may only now have come up, and the phone connects the service a moment later.
+                withTimeoutOrNull(4000) { while (instance == null) delay(200) }
+            }
+            val service = instance ?: return STOPPED
             val net = context.getSystemService(ConnectivityManager::class.java)
             if (net.getNetworkCapabilities(net.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true) return NO_WIFI
             service.begin()

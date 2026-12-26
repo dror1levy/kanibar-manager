@@ -175,6 +175,11 @@ class Drive(private val token: String) {
         return file
     }
 
+    /** A voice message, picture or video a note was taken from; the site shows it (people.js). */
+    fun saveMedia(person: String, mime: String, bytes: ByteArray): String =
+        create(JSONObject().put("name", "מדיה-$person").put("parents", JSONArray().put(folder())).put("mimeType", mime)
+            .put("appProperties", JSONObject().put("app", APP).put("role", "wa-media").put("person", person)), bytes.toRequestBody(mime.toMediaType()))
+
     private fun list(q: String, fields: String): List<JSONObject> {
         val out = ArrayList<JSONObject>()
         var page: String? = null

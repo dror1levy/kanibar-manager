@@ -1,9 +1,9 @@
-// The people tab: a card for everyone who works with the restaurant (employees, suppliers, the partner), with a summary of
-// what mattered in their WhatsApp chat, and the owner's own notes. The summaries are made on the phone; see peoplesync.js.
+// The people tab: a card for everyone who works with the restaurant (employees, suppliers, the partner), with what is
+// open and settled in their WhatsApp chat, with the messages it was taken from, and the owner's own notes. The summaries are made on the phone; see peoplesync.js.
 
 import { fmtDate, h, uid } from './dom.js';
 import { inAndroidApp, WA_NOW, WA_SCREEN } from './importer.js';
-import { dropSummary, freshSummaries, loadGroups, loadSummaries, notesOf, running, sendPeople, waiting, waPhone, watchRun } from './peoplesync.js';
+import { chatFile, dropSummary, freshSummaries, loadGroups, loadSummaries, notesOf, running, sendPeople, waiting, waPhone, watchRun } from './peoplesync.js';
 import { data, note, render, ui } from './state.js';
 import { save } from './store.js';
 import { supplierOptions } from './widgets.js';
@@ -42,8 +42,8 @@ function overview() {
       const s = summaryOf(id), n = notesOf(p, s).open.length;
       return h('button', { class: 'card person', onclick: () => go(id) },
         h('span', { class: 'person-top' }, h('b', {}, p.name), h('span', { class: 'chip' }, KINDS[p.kind] ?? KINDS.other), n ? h('span', { class: 'tab-badge', title: 'דברים פתוחים' }, n) : null),
-        h('span', { class: 'person-now' + (s?.now ? '' : ' muted') }, s?.now || (hasChat(p) ? 'עוד אין סיכום' : 'בלי וואטסאפ: הערות בלבד')),
-        s?.last ? h('span', { class: 'muted small' }, 'הודעה אחרונה שסוכמה: ' + when(s.last)) : null);
+        h('span', { class: 'muted' }, !s ? (hasChat(p) ? 'הצ\'אט עוד לא נקרא' : 'בלי וואטסאפ: הערות בלבד') : n ? null : 'אין דברים פתוחים'),
+        s?.last ? h('span', { class: 'muted small' }, 'הודעה אחרונה שנקראה: ' + when(s.last)) : null);
     })));
 }
 const hasChat = (p) => !!(p.phones?.length || p.groups?.length);
@@ -62,6 +62,7 @@ const late = () => waiting() && Date.now() - ui.waAsked > LATE;
 /** Why the button read the last backup and not one made now (WaBackupService). */
 const PRESS = {
   off: 'כדי שהכפתור יביא גם את ההודעות מהרגע, צריך לאשר פעם אחת בטלפון גיבוי בלחיצה.',
+  stopped: 'הטלפון עצר את הגיבוי בלחיצה. מכבים ומפעילים אותו שוב בהגדרות הנגישות.',
   nowifi: 'בלי Wi-Fi הכפתור לא מפעיל גיבוי חדש, וקורא את האחרון.',
   busy: 'וואטסאפ עוד מעלה את הגיבוי ל-Google. גיבוי חדש יתאפשר כשיסיים.',
   failed: 'גיבוי חדש לא הצליח הפעם, ונקרא האחרון.',
@@ -79,7 +80,7 @@ function runLine() {
   return h('div', { class: 'run-line' },
     r.error ? say(r.error) : ui.waAsked && !r.updated ? say('אין הודעות חדשות לסכם.') : null,
     r.backup ? say(`נכון לגיבוי וואטסאפ מ-${when(r.backup)}. `, app ? PRESS[r.press] : 'קריאה חדשה מפעילים מהאפליקציה בטלפון.',
-      app && (r.press === 'off' || r.press === 'failed') ? [' ', h('a', { class: 'link', href: WA_SCREEN }, 'למסך הוואטסאפ')] : null) : null);
+      app && ['off', 'stopped', 'failed'].includes(r.press) ? [' ', h('a', { class: 'link', href: WA_SCREEN }, 'למסך הוואטסאפ')] : null) : null);
 }
 
 /** One note: its words, who and when, the quote it was taken from, and a tick when it is done. */
@@ -93,8 +94,40 @@ function noteRow(id, p, i, named = false) {
     h('div', {},
       h('div', {}, named ? h('button', { class: 'link', onclick: () => go(id) }, p.name) : null, i.text),
       h('div', { class: 'muted small' }, [i.who ? 'מי: ' + i.who : null, i.due ? h('span', { class: late ? 'pn-late' : null }, 'עד ' + fmtDate(i.due)) : null, i.date ? 'נכתב ב-' + fmtDate(i.date) : null, i.voice ? h('span', { class: 'pn-voice', title: 'נלקח מתמלול אוטומטי של הודעה קולית' }, '🎤 מהקלטה קולית') : null, i.closed ? 'נסגר לפי הצ\'אט' : null, i.unsure ? h('span', { title: 'לא נמצא בצ\'אט ציטוט מדויק לזה' }, 'בלי ציטוט, כדאי לבדוק') : null].filter(Boolean).flatMap((x, n) => (n ? [' · ', x] : [x]))),
-      i.quote ? h('div', { class: 'pn-quote' }, `"${i.quote}"`) : null));
+      i.from?.length ? sources(i) : i.quote ? h('div', { class: 'pn-quote' }, `"${i.quote}"`) : null));
 }
+
+/** The WhatsApp messages a note was taken from, as they were written, with their time; a voice message can be played and a picture or a video seen. */
+function sources(i) {
+  const open = (ui.pnOpen ??= new Set());
+  return h('details', { class: 'pn-from', open: open.has(i.id), ontoggle: (e) => { if (e.target.open) open.add(i.id); else open.delete(i.id); } },
+    h('summary', {}, i.from.length === 1 ? 'ההודעה המקורית' : `ההודעות המקוריות (${i.from.length})`),
+    i.from.map(message));
+}
+/** A message as it was written. */
+const message = (m) => h('div', { class: 'pn-msg' + (m.who === 'אני' ? ' mine' : '') },
+      h('div', { class: 'muted small' }, `${m.who} · ${sentAt(m.at)}` + (m.voice ? ' · 🎤 הקלטה' : m.image ? ' · תמונה' : m.video ? ' · וידאו' : '') + (m.group ? ' · בקבוצה' : '')),
+      m.text ? h('div', { class: 'pn-words' }, m.text) : m.voice ? h('div', { class: 'muted' }, 'אין תמלול להקלטה הזאת.') : null,
+      m.media ? media(m) : m.image || m.video ? h('div', { class: 'muted' }, 'הקובץ לא נשמר.') : null,
+      m.seen ? h('div', { class: 'muted small pn-words' }, 'זוהה אוטומטית: ' + m.seen) : null);
+const sentAt = (ms) => new Date(ms).toLocaleString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+/** Nothing is downloaded before a press. */
+function media(m) {
+  const at = h('div', {}), what = m.image ? 'התמונה' : m.video ? 'הסרטון' : 'ההקלטה';
+  const show = (url, play) => {
+    if (m.image) return at.replaceChildren(h('a', { href: url, target: '_blank', rel: 'noopener' }, h('img', { src: url, alt: m.seen || 'תמונה מהצ\'אט' })));
+    const a = h(m.video ? 'video' : 'audio', { controls: true, playsinline: true, src: url });
+    at.replaceChildren(a); if (play) a.play().catch(() => {});
+  };
+  if (brought.has(m.media)) show(brought.get(m.media));
+  else at.append(h('button', { onclick: async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'טוען...';
+    try { const url = await chatFile(m.media, m.mime); brought.set(m.media, url); show(url, true); } catch (err) { b.disabled = false; b.textContent = `${what} לא ${m.video ? 'נטען' : 'נטענה'}. לנסות שוב?`; b.title = err.message; }
+  } }, m.image ? 'הצגת התמונה' : m.video ? '▶ הצגת הסרטון' : '▶ השמעת ההקלטה'));
+  return at;
+}
+/** Files already brought from Drive: id -> address in memory. */
+const brought = new Map();
 
 function personPage(id, p) {
   const s = summaryOf(id), n = notesOf(p, s);
@@ -107,9 +140,13 @@ function personPage(id, p) {
       h('div', { class: 'person-top' }, h('h2', {}, p.name), h('span', { class: 'chip' }, KINDS[p.kind] ?? KINDS.other),
         p.supplier ? h('button', { class: 'link', onclick: () => { ui.tab = 'suppliers'; ui.supplier = p.supplier; render(); scrollTo(0, 0); } }, 'לחשבוניות של הספק') : null,
         h('button', { class: 'link', onclick: () => { ui.personForm = { id, kind: p.kind, name: p.name, phones: [...(p.phones ?? [])], groups: [...(p.groups ?? [])], groupNames: { ...p.groupNames }, supplier: supplierName(p.supplier) }; openForm(); } }, '✎ עריכה')),
-      h('p', { class: 'person-now' }, s?.now || (hasChat(p) ? 'עוד אין סיכום. הוא יגיע אחרי שהטלפון יקרא את הגיבוי.' : 'לא הוגדר מספר טלפון, ולכן אין סיכום מוואטסאפ.')),
-      s ? h('div', { class: 'muted small' }, `סוכם ב-${when(s.at)} · הודעה אחרונה שסוכמה: ${when(s.last)}` + (s.heard ? ` · ${s.heard} הקלטות תומללו` : '') + (s.voice ? ` · ${s.voice} הקלטות לא תומללו` : '')) : null),
-    part('פתוח', n.open), part('סוכם', n.agreed),
+      s ? null : h('p', {}, hasChat(p) ? 'הצ\'אט עוד לא נקרא. הפריטים יופיעו אחרי שהטלפון יקרא את הגיבוי.' : 'לא הוגדרו מספר טלפון או קבוצה, ולכן אין פריטים מוואטסאפ.'),
+      s && !s.items?.length ? h('p', {}, 'לא נמצאו בצ\'אט דברים פתוחים או סיכומים.') : null,
+      s ? h('div', { class: 'muted small' }, `נקרא ב-${when(s.at)} · הודעה אחרונה שנקראה: ${when(s.last)}` + (s.voice ? ` · ${s.voice} הקלטות לא תומללו` : '')) : null),
+    part('פתוח', n.open), part('סוכם', n.agreed), part('עדכונים', n.info),
+    s?.passed?.length ? h('details', { class: 'card fold', open: !!ui.open?.personPassed, ontoggle: (e) => { (ui.open ??= {}).personPassed = e.target.open; } },
+      h('summary', {}, h('h2', {}, `הודעות שלא נכנסו לפריטים (${s.passed.length})`)),
+      h('p', { class: 'muted small' }, 'מה שנכתב בצ\'אט בשבוע האחרון ולא נכנס לפריט, כדי שאפשר יהיה לראות אם משהו הוחמץ.'), [...s.passed].reverse().map(message)) : null,
     h('div', { class: 'card' }, h('h2', {}, 'הערות שלי'),
       h('textarea', { id: 'person-notes', rows: 4, placeholder: 'רק לך. הסיכום האוטומטי לא נוגע בזה.', value: p.notes ?? '',
         oninput: (e) => { const now = data.people?.[id]; if (now) now.notes = e.target.value; }, onchange: () => save() })),

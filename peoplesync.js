@@ -20,12 +20,12 @@ export function waPhone(text) {
 /** What the phone needs to know, and no more: the owner's notes stay out. */
 export const phoneList = (people) => ({ v: 1, people: Object.entries(people ?? {}).map(([id, p]) => ({ id, name: p.name, kind: p.kind, phones: p.phones ?? [], groups: p.groups ?? [], done: Object.keys(p.done ?? {}) })) });
 
-/** A person's notes, sorted into what is open, what was settled and what is done. */
+/** A person's notes, sorted into what is open, what was settled, what was told and what is done. */
 export function notesOf(person, summary) {
-  const done = person?.done ?? {}, open = [], agreed = [], closed = [];
-  for (const i of summary?.items ?? []) (done[i.id] || i.closed ? closed : i.type === 'open' ? open : agreed).push(i);
+  const done = person?.done ?? {}, open = [], agreed = [], info = [], closed = [];
+  for (const i of summary?.items ?? []) (done[i.id] || i.closed ? closed : i.type === 'open' ? open : i.type === 'info' ? info : agreed).push(i);
   const latest = (a, b) => (b.date ?? '').localeCompare(a.date ?? '');
-  return { open: open.sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || latest(a, b)), agreed: agreed.sort(latest), closed: closed.sort(latest) };
+  return { open: open.sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || latest(a, b)), agreed: agreed.sort(latest), info: info.sort(latest), closed: closed.sort(latest) };
 }
 
 /** The list in Drive, written when it changed since the last time from here. */
@@ -104,9 +104,16 @@ export async function loadGroups() {
     ui.waGroups = f ? await withToken(() => drive(`${DRIVE}/${f.id}?alt=media`)) : { none: true };
   } catch (e) { ui.waGroups = { error: e.message }; }
 }
-/** The summary of someone taken off the list goes to Drive's bin. */
+/** A recording, picture or video a note was taken from, as an address the page can show. */
+export const chatFile = (id, type) => withToken(async () => {
+  const r = await fetch(`${DRIVE}/${id}?alt=media`, { headers: { Authorization: 'Bearer ' + ui.token } });
+  if (!r.ok) throw new Error(`Drive ${r.status}`);
+  return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: type || 'audio/ogg' }));
+});
+/** The summary and media of someone taken off the list go to Drive's bin. */
 export async function dropSummary(id) {
-  const files = await withToken(() => driveList(role('wa-people-summary') + ` and appProperties has { key='person' and value='${id}' }`, 'id'));
+  const of = (r) => withToken(() => driveList(role(r) + ` and appProperties has { key='person' and value='${id}' }`, 'id'));
+  const files = [...await of('wa-people-summary'), ...await of('wa-media')];
   for (const f of files) await withToken(() => drive(`${DRIVE}/${f.id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }));
   if (ui.people) delete ui.people.by[id];
 }

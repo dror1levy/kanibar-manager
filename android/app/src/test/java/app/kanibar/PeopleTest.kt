@@ -72,7 +72,6 @@ class PeopleTest {
         assertEquals(t0 + 10, People.through(one, chat)); assertEquals(1, one.getInt("voice"))
 
         val two = People.merge(dani, one, answer("", listOf(item("open", "דני ישלח זיכוי!"), item("agreed", "חדש", due = "מחר")), listOf(a.getString("id"), "nope", b.getString("id"))), listOf(m(t0 + 50, "שלחתי")), t0 + 200)
-        assertEquals("מחכים לזיכוי", two.getString("now"))
         assertEquals(3, items(two).size) // the same note is not added twice
         assertEquals(t0 + 50, items(two)[0].getLong("closed")); assertFalse(items(two)[1].has("closed")); assertEquals("", items(two)[2].getString("due"))
         assertEquals(3, items(two).map { it.getString("id") }.toSet().size)
@@ -85,9 +84,56 @@ class PeopleTest {
         assertFalse(one("אשלח זיכוי", true).has("voice"))
         assertTrue(one("לא נאמר", true).getBoolean("voice")); assertFalse(one("לא נאמר", false).has("voice"))
         val s = People.merge(dani, null, answer("", emptyList()), said, t0 + 9)
-        assertEquals(1, s.getInt("voice")); assertEquals(1, s.getInt("heard"))
+        assertEquals(1, s.getInt("voice"))
         val r = People.request(dani, null, said, ZoneOffset.UTC)
         assertTrue("${People.HEARD} המחיר" in r); assertTrue(r.endsWith(People.VOICE))
+    }
+
+    @Test fun aNoteKeepsTheMessagesItWasTakenFrom() {
+        val said = listOf(m(t0, "חסר: עגבניות 3 ארגזים, חשבון 050-1234567"), m(t0 + 1, "בוקר טוב"), People.Message(chat, t0 + 2, "דני", "וגם מלפפון", true, "Media/a.opus", "audio/ogg; codecs=opus"))
+        val r = People.request(dani, null, said, ZoneOffset.UTC)
+        assertTrue("#1 [" in r); assertTrue("#3 [" in r)
+        fun from(quote: String, vararg numbers: Int) = People.merge(dani, null, answer("", listOf(item("open", "להזמין", quote).put("from", JSONArray(numbers.toList())))), said, t0 + 9)
+        val s = from("עגבניות 3 ארגזים", 3, 9, 0)
+        val f = items(s).single().getJSONArray("from")
+        assertEquals(2, f.length()) // the quote's own message is added, numbers that are not there are left out
+        assertEquals(t0, f.getJSONObject(0).getLong("at")); assertEquals("חסר: עגבניות 3 ארגזים, חשבון [מספר]", f.getJSONObject(0).getString("text"))
+        assertEquals("Media/a.opus", People.recordings(s).single().getString("path")); assertEquals("audio/ogg", f.getJSONObject(1).getString("mime"))
+        assertFalse(items(from("לא נאמר")).single().has("from"))
+    }
+
+    @Test fun aPictureIsReadWithWhatIsSeenInIt() {
+        fun pic(seen: String, text: String = "", mime: String = "image/jpeg", hidden: Boolean = false) = People.Message(chat, t0, "דליה", text, false, "Media/1.jpg", mime, seen, hidden)
+        assertTrue(pic("").unseen); assertFalse(pic("רשימה").unseen); assertFalse(pic("", mime = "image/webp").visual)
+        val r = People.request(dani, null, listOf(pic("חלב 4, חשבון 123456789", "מה שחסר"), pic("", mime = "video/mp4")), ZoneOffset.UTC)
+        assertTrue("[תמונה] מה שחסר (נראה בה: חלב 4, חשבון [מספר])" in r); assertTrue(r.endsWith("דליה: [וידאו]"))
+        fun note(m: People.Message) = items(People.merge(dani, null, answer("", listOf(item("open", "להזמין חלב", "חלב 4").put("from", JSONArray(listOf(1))))), listOf(m), t0 + 9)).single()
+        val kept = note(pic("חסר: חלב 4"))
+        assertFalse(kept.has("unsure")); assertFalse(kept.has("voice"))
+        assertEquals("Media/1.jpg", kept.getJSONArray("from").getJSONObject(0).getString("path"))
+        assertFalse(note(pic("חלב 4", hidden = true)).getJSONArray("from").getJSONObject(0).has("path"))
+    }
+
+    @Test fun whatWasPassedOverIsListedForAWeek() {
+        val said = listOf(m(t0, "חסר חלב"), m(t0 + 1, "אוקיי", who = People.OWNER), m(t0 + 2, "ומה עם הבירה?"))
+        val s = People.merge(dani, null, answer("", listOf(item("open", "להזמין חלב", "חסר חלב"))), said, t0 + 9)
+        fun passed(s: JSONObject) = s.getJSONArray("passed").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("text") } }
+        assertEquals(listOf("אוקיי", "ומה עם הבירה?"), passed(s))
+        assertEquals("info", items(People.merge(dani, null, answer("", listOf(item("info", "המקרר תוקן"))), said, t0 + 9)).single().getString("type"))
+        assertEquals(listOf("אוקיי"), passed(People.merge(dani, s, answer("", listOf(item("open", "לבדוק בירה", "עם הבירה"))), said.takeLast(1), t0 + 10)))
+        assertEquals(listOf("חדש"), passed(People.merge(dani, s, answer("", emptyList()), listOf(m(t0 + 8 * 24L * 3600 * 1000, "חדש")), t0 + 8 * 24L * 3600 * 1000)))
+    }
+
+    @Test fun anOlderSummaryGetsItsMessagesAndIsReadAgain() {
+        val day = 24L * 3600 * 1000
+        val at = java.time.Instant.parse("2026-12-15T10:00:00Z").toEpochMilli()
+        val old = JSONObject().put("v", 1).put("now", "טקסט").put("through", JSONObject().put(chat, at + 9 * day))
+            .put("items", JSONArray(listOf(item("open", "זיכוי", "אשלח זיכוי").put("id", "a"), item("agreed", "מחיר").put("id", "b").put("voice", true), item("open", "אחר", "לא קיים").put("id", "c"))))
+        assertTrue(People.old(old)); assertFalse(People.old(null))
+        val s = People.upgrade(dani, old, listOf(m(at, "אשלח זיכוי מחר"), m(at + 5, "", voice = true), m(at, "אשלח זיכוי", source = "p:1")), at + 10 * day, ZoneOffset.UTC)
+        val (a, b, c) = items(s)
+        assertEquals("אשלח זיכוי מחר", a.getJSONArray("from").getJSONObject(0).getString("text")); assertEquals(at + 5, b.getJSONArray("from").getJSONObject(0).getLong("at")); assertFalse(c.has("from"))
+        assertFalse(People.old(s)); assertFalse(s.has("now")); assertEquals(at + 3 * day, People.through(s, chat)); assertEquals("a", a.getString("id"))
     }
 
     @Test fun recordingsGoTogetherByCountAndSize() {
@@ -104,5 +150,6 @@ class PeopleTest {
         val ask = Ask.people(f.readText())
         assertTrue(ask.models.isNotEmpty()); assertTrue(ask.schema.getJSONObject("properties").has("new_items")); assertTrue("closed" in ask.prompt)
         assertTrue(Ask.voice(f.readText()).schema.getJSONObject("properties").has("recordings"))
+        assertTrue(Ask.look(f.readText()).schema.getJSONObject("properties").has("files"))
     }
 }
