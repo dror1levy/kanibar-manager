@@ -25,7 +25,9 @@ export function summary(rows) {
     by.set(i.category, c);
   }
   const missing = rows.filter((i) => i.needsCheck || (i.waiting && !i.excluded && !i.dup && !i.early)).length;
-  const types = Object.keys(TYPES).map((t) => [t, counted.filter((i) => (i.docType ?? 'tax_invoice') === t)]).filter(([, l]) => l.length);
+  // To the owner a tax invoice and a tax invoice/receipt are the same thing: one figure for both, here only.
+  const types = Object.keys(TYPES).filter((t) => t !== 'tax_invoice_receipt').map((t) => t === 'tax_invoice' ? [t, 'tax_invoice_receipt'] : [t])
+    .map((ts) => [ts, counted.filter((i) => ts.includes(i.docType ?? 'tax_invoice'))]).filter(([, l]) => l.length);
   const coveredCount = rows.filter((i) => i.covered && !i.excluded).length;
   const noTax = counted.filter((i) => i.noTaxInvoice);
   return h('div', {},
@@ -34,8 +36,8 @@ export function summary(rows) {
       stat('לבדיקה', missing, missing ? 'warn' : '', () => { ui.tab = 'check'; render(); }),
       noTax.length ? stat('🚩 קבלות בלי חשבונית מס', `${noTax.length} · ${money(noTax.reduce((a, i) => a + (signed(i) ?? 0), 0))}`, 'warn', () => { ui.tab = 'check'; render(); }) : null),
     h('div', { class: 'card types' },
-      types.map(([t, l]) => h('button', { class: 'link', onclick: () => { ui.tab = 'list'; ui.f = { ...ui.f, type: [t], category: [] }; render(); } },
-        h('span', { class: `type t-${t}` }, typeName(t)), ` ${l.length} · ${money(l.reduce((s, i) => s + (signed(i) ?? 0), 0))}`)),
+      types.map(([ts, l]) => h('button', { class: 'link', onclick: () => { ui.tab = 'list'; ui.f = { ...ui.f, type: ts, category: [] }; render(); } },
+        h('span', { class: `type t-${ts[0]}` }, typeName(ts[0])), ` ${l.length} · ${money(l.reduce((s, i) => s + (signed(i) ?? 0), 0))}`)),
       coveredCount ? h('span', { class: 'muted small' }, `· ${coveredCount} קבלות על חשבוניות שכבר קיימות לא נספרו (פירוט ב"חשבוניות" › "לא נספרו")`) : null),
     h('div', { class: 'cats' }, [...by].sort((a, b) => b[1].sum - a[1].sum).map(([name, c]) =>
       h('button', { class: 'cat', onclick: () => { ui.tab = 'list'; ui.f = { ...ui.f, category: [name] }; render(); } },

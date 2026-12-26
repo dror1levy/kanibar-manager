@@ -8,7 +8,7 @@ work is in the modules it loads, and the table in `README.md` says which file ho
 
 | Tab | What it shows |
 | --- | --- |
-| סיכום לפי קטגוריה | For the report picked in the invoices tab (see Reports below): total expenses, VAT, documents by type, and expenses by category. Red flags (receipts with no tax invoice) as their own figure |
+| סיכום לפי קטגוריה | For the report picked in the invoices tab (see Reports below): total expenses, VAT, documents by type (tax invoices and tax invoice/receipts as one figure), and expenses by category. Red flags (receipts with no tax invoice) as their own figure |
 | הוצאות קבועות | Rent, electricity, water, municipal tax (ארנונה), phone, gas: month by month for each place, with missing months marked |
 | כל החשבוניות | Every document of one two-month report (the report picker, see Reports below), with filters (category, place, type, source, supplier, search). Each filter that leaves something out is colored. Only one filter list is open at a time. Sub-tabs: טופלו, לבדיקה, לא נספרו, and נמחקו (only once something was deleted), all in the same table with the same filters. Beside טופלו, each also has a filter by reason (duplicate, waiting for approval...), and picking one reason shows its explanation; the actions are in the file panel |
 | ספקים לפי חודש | Suppliers by month |
