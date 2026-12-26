@@ -11,7 +11,7 @@ import { signed, supplierKey, view } from './invoices.js';
 import { emailUrl, FADE, labels } from './labels.js';
 import { productLines, productRaw } from './products.js';
 import { invoiceFile, readItems, reread } from './read.js';
-import { autoReport, outsideReport, reportName, reportOf } from './reports.js';
+import { autoReport, bimonth, outsideReport, reportName, reportOf } from './reports.js';
 import { data, narrow, note, render, ui } from './state.js';
 import { live, save, setDeleted } from './store.js';
 import { inlineEdit, supplierOptions, termsCard } from './widgets.js';
@@ -242,8 +242,8 @@ export function viewer() {
     h('div', { class: 'vi-check-list' }, (cur.checks ?? []).map((c) => h('span', { class: 'ck-chip ' + (c.ok ? 'ok' : c.must ? 'bad' : 'soft'), title: c.ok ? 'תקין' : c.why ?? 'חסר' },
       c.ok ? '✓ ' : c.must ? '✗ ' : '! ', c.name)))) : null;
   const row = (label, ...value) => [h('dt', {}, label), h('dd', {}, ...value)];
-  // The two-month report the invoice goes in: the one it was added in, or another one the owner picks. Its date stays.
-  const auto = autoReport(stored), how = stored.added ? 'לפי זמן ההעלאה' : 'לפי התאריך';
+  // The two-month report the invoice goes in: the one of its date (or the open one, when added late), or one the owner picks. Its date stays.
+  const auto = autoReport(stored), how = stored.added && !(stored.date && bimonth(stored.date) === auto) ? 'לפי מועד ההוספה' : 'לפי תאריך המסמך';
   const reportSelect = h('select', { title: 'באיזה דיווח דו-חודשי לרואה החשבון החשבונית נכללת. התאריך שלה לא משתנה.',
     onchange: (e) => { if (e.target.value) stored.report = e.target.value; else delete stored.report; save(); render(); } },
     h('option', { value: '', selected: !stored.report }, auto ? `${how} (${reportName(auto)})` : how),

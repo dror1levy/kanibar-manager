@@ -9,7 +9,7 @@ import { labels, mark, sourceTag } from './labels.js';
 import { goToInvoice, openFile } from './panel.js';
 import { phoneList } from './phone.js';
 import { rereadAll } from './read.js';
-import { outsideReport, picked, reportOf } from './reports.js';
+import { bimonth, FIRST_REPORT, outsideReport, picked, reportOf } from './reports.js';
 import { unnamedSuppliers } from './settings.js';
 import { data, onPhone, render, ui } from './state.js';
 import { save } from './store.js';
@@ -71,7 +71,8 @@ export function table(rows, aside = null) {
 function reportTag(i) {
   if (!outsideReport(i)) return null;
   const r = reportOf(i);
-  const why = i.report ? 'הועברה ידנית לדיווח הזה.' : i.added ? 'נכנסה לדיווח של התקופה שבה הועלתה.' : 'תאריך מלפני הדיווח הראשון, ולכן בדיווח הראשון.';
+  const why = i.report ? 'הועברה ידנית לדיווח הזה.' : r === FIRST_REPORT && bimonth(i.date) < r ? 'תאריך מלפני הדיווח הראשון, ולכן בדיווח הראשון.'
+    : bimonth(i.date) < r ? 'נוספה אחרי שהדיווח של התאריך שלה נסגר, ולכן בדיווח שהיה פתוח כשנוספה.' : 'נכנסה לדיווח לפי מועד ההוספה.';
   return h('span', { class: 'tag report-tag', title: `התאריך של החשבונית מחוץ לתקופת הדיווח שהיא משויכת אליו. ${why}` },
     `מחוץ לתקופה · דיווח ${MONTHS[+r.slice(5, 7) - 1]}-${MONTHS[+r.slice(5, 7)]}`);
 }
