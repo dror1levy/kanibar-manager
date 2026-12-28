@@ -208,7 +208,7 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
   removed (`off`). The link is a hash of the employee's key, never the key itself.
 - **Rates** (`rates`: date → ₪ an hour from that date): hours × rate and nothing more. No overtime, breaks, travel or tax.
 - **A payment** (`pay.paid`) covers the hours ticked and keeps a copy of them with their rate (`lines`), so later changes
-  never alter it. With no hours it is an advance. Paid less or more than due: the rest carries to the next payment, or, by
+  never alter it. With no hours it is an advance, or, with `close`, wages whose hours were not written down (shown as such, never set off). Paid less or more than due: the rest carries to the next payment, or, by
   the owner's choice, is closed (`close`). Hours with no rate: the sum is typed, and nothing carries.
 - **Time to pay:** when the oldest unpaid day is as old as the employee's interval (`every`: 7, 14, 30; 0 is irregular, never marked).
 
