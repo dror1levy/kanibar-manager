@@ -210,6 +210,8 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
 - **A payment** (`pay.paid`) covers the hours ticked and keeps a copy of them with their rate (`lines`), so later changes
   never alter it. With no hours it is an advance, or, with `close`, wages whose hours were not written down (shown as such, never set off). Paid less or more than due: the rest carries to the next payment, or, by
   the owner's choice, is closed (`close`). Hours with no rate: the sum is typed, and nothing carries.
+- **The table** (owner, 2026-12-28; `ledger`): a row for each day of work: its date and time, hours, rate, sum, when it was paid and
+  who paid (`by`, free text). What is not known shows as "—". The rows of a payment add up to it; what was paid beside its hours is a row of its own.
 - **Time to pay:** when the oldest unpaid day is as old as the employee's interval (`every`: 7, 14, 30; 0 is irregular, never marked).
 
 ## Reading

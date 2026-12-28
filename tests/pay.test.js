@@ -1,5 +1,5 @@
 // The rules of the wages tab, with invented people and sums: deno test tests/
-import { clashes, emptyPay, firstWeek, hoursOf, payable, payments, rateOn, standing, sundayOf, takeShifts, typedNumber, unpaid } from '../pay.js';
+import { clashes, emptyPay, firstWeek, hoursOf, ledger, payable, payments, rateOn, standing, sundayOf, takeShifts, typedNumber, unpaid } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 const TODAY = '2026-03-20'; // a Friday
@@ -107,4 +107,18 @@ Deno.test('the weeks asked for', () => {
   same(firstWeek({ since: '2026-03-04' }, TODAY), '2026-03-01');
   same(firstWeek({ since: '2025-12-01', synced: '2026-03-15' }, TODAY), '2026-02-08');
   same(firstWeek({ since: '2020-01-01' }, TODAY), '2025-03-23');
+});
+Deno.test('a row for each day of work, and the rows of a payment add up to it', () => {
+  const pay = one('2026-03-15', '2026-03-16');
+  Object.assign(pay.work.w15, { from: '10:00', to: '18:00' });
+  pays(pay, 'p', '2026-03-17', 600, ['w15', 'w16'], { by: 'ב' });
+  same(ledger(pay, 'a').map((r) => [r.kind, r.date, r.from, r.hours, r.rate, r.sum, r.paidOn, r.by]), [['work', '2026-03-15', '10:00', 8, 40, 320, '2026-03-17', 'ב'], ['work', '2026-03-16', null, 8, 40, 320, '2026-03-17', 'ב'], ['gap', null, null, null, null, -40, '2026-03-17', 'ב']]);
+  pays(pay, 'q', '2026-03-18', 900, [], { close: true });
+  same(ledger(pay, 'a').map((r) => [r.kind, r.sum]).slice(0, 2), [['none', 900], ['work', 320]]);
+});
+Deno.test('hours paid with no rate: the sum divided by them, to the agora', () => {
+  const pay = one('2026-03-15', '2026-03-16', '2026-03-17'); pay.people.a.rates = {};
+  pays(pay, 'p', '2026-03-18', 1000, ['w15', 'w16', 'w17']);
+  const rows = ledger(pay, 'a');
+  same([rows.map((r) => r.about), rows[0].rate, Math.round(rows.reduce((n, r) => n + r.sum, 0) * 100) / 100], [[true, true, true], 41.67, 1000]);
 });

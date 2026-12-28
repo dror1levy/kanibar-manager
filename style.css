@@ -966,15 +966,23 @@ table.staff td:last-child { white-space: nowrap; }
 .pay input:not([type=checkbox], [type=radio]), .pay select, .pay textarea { width: 100%; min-height: 44px; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: var(--card); }
 .pay-gap { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); }
 .pay-gap label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
-.pay-paid { border-top: 1px solid var(--line); padding: 4px 0; }
-.pay-paid:first-of-type { border-top: 0; }
-.pay-paid > summary { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; cursor: pointer; list-style: none; }
-.pay-paid > summary::-webkit-details-marker { display: none; }
-.pay-sum { flex: none; min-width: 76px; font-weight: 700; }
-.pay-covers { display: block; font-size: 13.5px; color: var(--muted); }
+.pay-ledger { font-size: 14px; }
+.pay-ledger th, .pay-ledger td { padding: 9px 8px; white-space: nowrap; }
+.pay-ledger tr:last-child td { border-bottom: 0; }
+.pay-ledger .link { padding-inline: 0; }
+.pay:has(.pay-ledger) { max-width: 980px; }
 .pay-lines .num, .pay-late { white-space: nowrap; }
 @media (max-width: 640px) {
   .pay .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .pay .stat { padding: 10px; }
   .pay .stat .stat-v { font-size: 18px; }
+}
+@media (max-width: 640px) {
+  .pay-ledger thead { display: none; }
+  .pay-ledger, .pay-ledger tbody { display: block; }
+  .pay-ledger tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .pay-ledger tr:last-child { border-bottom: 0; }
+  .pay-ledger td { padding: 0; border: 0; white-space: normal; }
+  .pay-ledger td[data-l]::before { content: attr(data-l); display: block; font-size: 12px; color: var(--muted); }
+  .pay-ledger .pay-edit { align-self: end; }
 }
