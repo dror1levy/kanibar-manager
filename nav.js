@@ -21,7 +21,7 @@ export function navTabs(all) {
   return [['summary', 'סיכום לפי קטגוריה'], ['fixed', 'הוצאות קבועות'], ['list', ['חשבוניות', check ? h('span', { class: 'tab-badge', title: 'חשבוניות לבדיקה' }, check) : null]], ['income', 'פלטפורמות'], ['suppliers', 'ספקים'], ['products', 'מוצרים'], ['meat', 'בשר ועוף'], ['people', 'אנשים'], ['pay', 'שכר'], ['settings', '⚙ הגדרות']];
 }
 export function goTab(id, all) {
-  if (ui.tab !== id) Object.assign(ui, { supProduct: null, supPick: null, supMeasure: null, supSel: null, person: null, personForm: null, payPerson: null, payForm: null });
+  if (ui.tab !== id) Object.assign(ui, { supProduct: null, supPick: null, supMeasure: null, supSel: null, person: null, personForm: null, payPerson: null, payAll: null, payForm: null });
   // Into the invoices tab from outside it: "לבדיקה" when anything waits there, otherwise "טופלו".
   const inside = ['list', ...ASIDE_TABS].includes(ui.tab);
   ui.tab = id === 'list' && (inside ? onPhone() : waitingCount(all)) ? (inside ? ui.tab : 'check') : id;

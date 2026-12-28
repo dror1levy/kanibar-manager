@@ -5,7 +5,7 @@
 //   people: {id: {name, every (days between payments, 0 = not regular), rates: {date: ₪ an hour from that date},
 //                 since (the first day followed), staff (hash of the employees' app key), synced (last week taken), gone}},
 //   work: {id: {person, date, end?, from?, to?, hours, src?: 'shift', edited?, off?}},
-//   paid: {id: {person, date, at, amount, how, note, close, lines: [{id, date, end?, from?, to?, hours, rate}]}},
+//   paid: {id: {person, date, at, amount, how, by (who paid), note, close, lines: [{id, date, end?, from?, to?, hours, rate}]}},
 // }
 // Everything is a map by id, so the merge with Drive (merge3) joins what two devices added. A payment holds a copy of
 // the hours it covered with their rate: a later change of a rate or a shift never changes what was paid.
@@ -65,6 +65,25 @@ export function payments(pay, pid) {
       carry = p.close || due == null ? 0 : round(carry + due - p.amount);
       return { ...p, due, before, after: carry };
     });
+}
+/**
+ * The payments as the owner reads them (2026-12-28): a row for each day of work, with its date and time, its hours, the
+ * rate, its sum, when it was paid and by whom; the last payment first. The rows of a payment always add up to what was
+ * paid: a `gap` row holds what was paid beside its hours (a rest from before, an advance, a rounding). A payment with no
+ * hours is one row (`none`: wages, `advance`), its day, hours and rate empty. Hours paid with no rate set get the sum
+ * divided by them (`about`).
+ */
+export function ledger(pay, pid) {
+  return payments(pay, pid).reverse().flatMap((p) => {
+    const of = { pay: p.id, person: p.person, paidOn: p.date, by: p.by ?? '', how: p.how, note: p.note ?? '' };
+    if (!p.lines.length) return [{ ...of, kind: p.close ? 'none' : 'advance', sum: p.amount }];
+    const about = p.due == null ? p.amount / hoursIn(p.lines) : null;
+    const rows = [...p.lines].sort(byDate).map((l) => { const rate = about == null ? l.rate : round(about); return { ...of, kind: 'work', date: l.date, end: l.end, from: l.from, to: l.to, hours: l.hours, rate, about: about != null, sum: round(l.hours * (about ?? l.rate)) }; });
+    const gap = round(p.amount - rows.reduce((n, r) => n + r.sum, 0));
+    // Agorot lost in dividing a sum by its hours belong to the last day, not to a row of their own.
+    if (gap && about != null) rows.at(-1).sum = round(rows.at(-1).sum + gap);
+    return gap && about == null ? [...rows, { ...of, kind: 'gap', sum: gap }] : rows;
+  });
 }
 /** Where a person stands today: unpaid hours, what is owed (null: no rate), the last payment, and whether it is time to pay. */
 export function standing(pay, pid, today) {
