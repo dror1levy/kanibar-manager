@@ -34,7 +34,7 @@ export function asideGroups(part) {
   if (part === 'deleted') return [{ id: 'deleted', title: 'נמחקו', hint: '', test: (i) => !!i.deleted,
     extra: (i) => h('span', { class: 'tag' }, 'נמחקה ' + fmtDate(new Date(i.deleted).toISOString().slice(0, 10))) }];
   if (part === 'skipped') return [
-    { id: 'dup', title: 'כפילויות', hint: 'אותו ספק, אותו סוג מסמך ואותו מספר כמו מסמך אחר, או שסימנת ידנית ככפילות. לא נספרות בסיכום.',
+    { id: 'dup', title: 'כפילויות', hint: 'אותו ספק, אותו סוג מסמך ואותו מספר כמו מסמך אחר, קבלה שחוזרת על חשבונית מס/קבלה שכבר ברשימה, או שסימנת ידנית ככפילות. לא נספרות בסיכום.',
       test: (i) => i.dup && !i.excluded, extra: (i) => link('זו לא כפילות', () => patch(i, { keep: true, manualDup: false })) },
     { id: 'covered', title: 'קבלות על חשבוניות קיימות', hint: 'קבלה על תשלום של חשבונית מס שכבר ברשימה (אותו ספק ואותו סכום). כדי לא לספור את ההוצאה פעמיים, הקבלה לא נספרת.',
       test: (i) => !!i.covered && !i.excluded, extra: (i) => [h('span', { class: 'tag' }, 'על חשבונית ' + i.covered), link('לספור בכל זאת', () => patch(i, { keep: true }))] },

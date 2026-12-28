@@ -116,6 +116,12 @@ export function view(list = live()) {
   const taxInvoices = list.filter((i) => i.docType === 'tax_invoice' && i.total != null && i.date && !i.excluded && i.status === 'ok');
   const coveredBy = (r) => taxInvoices.find((t) => supplierKey(t) === supplierKey(r) && Math.abs(t.total - r.total) < 1 &&
     Date.parse(r.date) - Date.parse(t.date) >= -7 * 864e5 && Date.parse(r.date) - Date.parse(t.date) <= 120 * 864e5);
+  // A receipt that repeats a "חשבונית מס/קבלה" already here is a second photo of it, read as another type: same supplier
+  // and total, and the same number or day. The receipt is the duplicate whichever came first, since the other carries the VAT.
+  const invoiceReceipts = list.filter((i) => i.docType === 'tax_invoice_receipt' && i.total != null && !i.excluded && !i.manualDup && i.status === 'ok');
+  const digits = (v) => String(v ?? '').replace(/\D/g, '');
+  const repeats = (r) => invoiceReceipts.find((t) => supplierKey(t) === supplierKey(r) && Math.round(t.total * 100) === Math.round(r.total * 100) &&
+    ((!!digits(r.number) && digits(t.number) === digits(r.number)) || (!!r.date && t.date === r.date)));
   return [...list].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.added - b.added).map((inv) => {
     // Not an expense: a sales invoice the business issued itself (to Wolt, HAAT...), or a delivery platform's
     // payout summary (Wolt's netting / sales report), which only adds up invoices that are already here.
@@ -132,9 +138,10 @@ export function view(list = live()) {
     // Also a duplicate: the same supplier name, day and total as another document (two emails about one payment,
     // where the reading got the tax id differently each time).
     const sameKey = compared && inv.supplier && inv.date && inv.total != null ? `${norm(inv.supplier)}|${inv.docType ?? ''}|${inv.date}|${Math.round(inv.total * 100)}` : null;
-    const dup = !!inv.manualDup || (!inv.keep && ((dupKey && seen.has(dupKey)) || (sameKey && same.has(sameKey))));
-    // The document it repeats: the first one with the same number, or the same name, day and total.
-    const dupOf = dup ? (dupKey && seen.get(dupKey)) || (sameKey && same.get(sameKey)) || null : null;
+    const repeated = compared && inv.docType === 'receipt' && inv.total != null ? repeats(inv) : null;
+    const dup = !!inv.manualDup || (!inv.keep && (!!repeated || (dupKey && seen.has(dupKey)) || (sameKey && same.has(sameKey))));
+    // The document it repeats: the first one with the same number, or the same name, day and total, or the invoice a receipt repeats.
+    const dupOf = dup ? (dupKey && seen.get(dupKey)) || (sameKey && same.get(sameKey)) || repeated?.id || null : null;
     if (dupKey && !seen.has(dupKey)) seen.set(dupKey, inv.id);
     if (sameKey && !same.has(sameKey)) same.set(sameKey, inv.id);
     const covered = inv.docType === 'receipt' && !inv.keep && inv.total != null && inv.date ? coveredBy(inv) : null;
