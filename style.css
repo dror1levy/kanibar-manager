@@ -970,6 +970,7 @@ table.staff td:last-child { white-space: nowrap; }
 .pay-ledger th, .pay-ledger td { padding: 9px 8px; white-space: nowrap; }
 .pay-ledger tr:last-child td { border-bottom: 0; }
 .pay-ledger .link { padding-inline: 0; }
+.led-month td { font-weight: 700; background: #faf9f6; }
 .pay:has(.pay-ledger) { max-width: 980px; }
 .pay-lines .num, .pay-late { white-space: nowrap; }
 @media (max-width: 640px) {
@@ -982,6 +983,8 @@ table.staff td:last-child { white-space: nowrap; }
   .pay-ledger, .pay-ledger tbody { display: block; }
   .pay-ledger tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .pay-ledger tr:last-child { border-bottom: 0; }
+  .pay-ledger tr.led-month { display: block; }
+  .pay-ledger tr.led-month td { padding: 6px 8px; }
   .pay-ledger td { padding: 0; border: 0; white-space: normal; }
   .pay-ledger td[data-l]::before { content: attr(data-l); display: block; font-size: 12px; color: var(--muted); }
   .pay-ledger .pay-edit { align-self: end; }

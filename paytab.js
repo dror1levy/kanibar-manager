@@ -58,7 +58,10 @@ export function payTab() {
   sync();
   const p = pay().people[ui.payPerson];
   if (ui.payForm?.kind === 'person') return h('div', { class: 'pay' }, personForm());
-  return h('div', { class: 'pay' }, p ? personPage(ui.payPerson, p) : home());
+  if (p) return h('div', { class: 'pay' }, personPage(ui.payPerson, p));
+  const tab = (all, label) => h('button', { class: !!ui.payAll === all ? 'on' : '', onclick: () => { ui.payAll = all || null; render(); } }, label);
+  return h('div', { class: 'pay' }, Object.keys(pay().paid).length ? h('div', { class: 'sub-tabs', role: 'tablist' }, tab(false, 'עובדים'), tab(true, 'כל התשלומים')) : null,
+    ui.payAll && Object.keys(pay().paid).length ? everyPayment() : home());
 }
 function home() {
   const now = today(), list = people(), gone = people(true);
@@ -76,7 +79,6 @@ function home() {
       h('span', { class: 'muted small' }, s.lines.length ? `${hoursText(s.hours)} שלא שולמו, ${days(span(s.lines))}` : 'אין שעות שלא שולמו'),
       h('span', { class: 'muted small pay-last' }, s.last ? `תשלום אחרון: ${money(s.last.amount)} ב-${short(s.last.date)}` : 'עוד לא נרשם תשלום'));
   };
-  const months = [...new Set(all.map((x) => x.date.slice(0, 7)))];
   return [
     h('div', { class: 'stats' },
       h('div', { class: 'stat' }, h('div', { class: 'muted small' }, 'מגיע לעובדים היום'), h('div', { class: 'stat-v' }, money(here.reduce((n, s) => n + Math.max(0, s.owed ?? 0), 0))),
@@ -85,15 +87,13 @@ function home() {
       h('div', { class: 'stat' }, h('div', { class: 'muted small' }, 'שולם החודש'), h('div', { class: 'stat-v' }, money(all.filter((x) => x.date.startsWith(month)).reduce((n, x) => n + x.amount, 0))))),
     h('div', { class: 'pay-bar' }, add, shiftsState()),
     [...list].sort((a, b) => at.get(b[0]).late - at.get(a[0]).late).map(row),
-    all.length ? h('h2', { class: 'pay-title' }, 'כל התשלומים') : null,
-    months.map((m, n) => {
-      const of = all.filter((x) => x.date.startsWith(m));
-      const box = fold('pay-' + m, `${MONTHS_FULL[+m.slice(5) - 1]} ${m.slice(0, 4)}: ${money(of.reduce((s, x) => s + x.amount, 0))}`, paidTable([...new Set(of.map((x) => x.person))].flatMap((id) => ledger(pay(), id)).filter((x) => x.paidOn.startsWith(m)).sort((a, b) => b.paidOn.localeCompare(a.paidOn)), true));
-      if (!n && ui.open?.['pay-' + m] == null) box.open = true;
-      return box;
-    }),
     gone.length ? fold('pay-gone', 'כבר לא עובדים', gone.map(row)) : null,
   ];
+}
+/** Everyone's payments in one table by the day they were paid, the last first, with each month's total (owner, 2026-12-28). */
+function everyPayment() {
+  const rows = Object.keys(pay().people).flatMap((id) => ledger(pay(), id)).sort((a, b) => b.paidOn.localeCompare(a.paidOn));
+  return h('div', { class: 'card' }, paidTable(rows, true));
 }
 /** What the employees' app gave, or why it did not. */
 function shiftsState() {
@@ -117,15 +117,16 @@ function paidTable(rows, names) {
   const cell = (label, value, attrs = {}) => h('td', { 'data-l': label, ...attrs }, value ?? h('span', { class: 'muted' }, '—'));
   const heads = [names ? 'עובד' : null, 'תאריך עבודה', 'שעות', 'סה"כ שעות', 'לשעה', 'סה"כ תשלום', 'שולם ב', 'מי שילם', ''].filter((x) => x != null);
   return h('div', { class: 'scroll' }, h('table', { class: 'pay-ledger' }, h('thead', {}, h('tr', {}, heads.map((x) => h('th', {}, x)))),
-    h('tbody', {}, rows.map((r) => h('tr', { class: 'led-' + r.kind },
+    h('tbody', {}, rows.map((r, n) => [names && r.paidOn.slice(0, 7) !== rows[n - 1]?.paidOn.slice(0, 7) ? monthRow(rows, r.paidOn.slice(0, 7), heads.length) : null, h('tr', { class: 'led-' + r.kind },
       names ? cell('עובד', h('button', { class: 'link', onclick: () => go(r.person) }, pay().people[r.person]?.name ?? '')) : null,
       cell('תאריך עבודה', r.kind === 'work' ? lineDays(r) : h('span', { class: 'muted' }, KIND[r.kind]), { class: 'pay-day' }),
       cell('שעות', r.from && r.to ? lineTimes(r) : null), cell('סה"כ שעות', r.hours == null ? null : fmtQty(r.hours)),
       cell('לשעה', r.rate == null ? null : [r.about ? h('span', { title: 'הסכום חלקי השעות' }, '≈ ') : null, money(r.rate)]),
       cell('סה"כ תשלום', h('strong', {}, h('bdi', { dir: 'ltr' }, r.sum < 0 ? '-' + money(-r.sum) : money(r.sum)))),
       cell('שולם ב', [short(r.paidOn), h('span', { class: 'muted small' }, ` ${r.how}`)]), cell('מי שילם', r.by || null),
-      h('td', { class: 'pay-edit' }, h('button', { class: 'link small', title: r.note || null, onclick: () => editPayment(r.person, r.pay) }, 'עריכה')))))));
+      h('td', { class: 'pay-edit' }, h('button', { class: 'link small', title: r.note || null, onclick: () => editPayment(r.person, r.pay) }, 'עריכה')))]))));
 }
+const monthRow = (rows, m, wide) => h('tr', { class: 'led-month' }, h('td', { colspan: wide }, `${MONTHS_FULL[+m.slice(5) - 1]} ${m.slice(0, 4)}: ${money(Math.round(rows.filter((x) => x.paidOn.startsWith(m)).reduce((s, x) => s + x.sum, 0) * 100) / 100)}`));
 const lineDays = (l) => (l.end ? days({ from: l.date, to: l.end }) : `${WEEKDAYS[new Date(l.date + 'T12:00:00').getDay()]} ${short(l.date)}`);
 const lineTimes = (l) => (l.from && l.to ? h('bdi', { dir: 'ltr' }, `${l.from}–${l.to}`) : '');
 

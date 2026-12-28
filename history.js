@@ -9,7 +9,7 @@ import { render, same, ui } from './state.js';
 // and then goes to the screen before, with its filters and scroll. An entry's state: `d` its index, `place` the
 // screen, `keep` what goes along with it, `y` its scroll, `layers` how many things were open over it, and `under[n]`
 // the index of the last entry before it with n of them or fewer, where closing by a button returns to.
-const PLACE = ['tab', 'platform', 'ptab', 'supplier', 'supProduct', 'meatReport', 'person', 'personOrder', 'payPerson'];
+const PLACE = ['tab', 'platform', 'ptab', 'supplier', 'supProduct', 'meatReport', 'person', 'personOrder', 'payPerson', 'payAll'];
 const PLACE_KEEP = ['f', 'search', 'showAll', 'hiddenSuppliers', 'supPick', 'supMeasure', 'supSel'];
 const pickUi = (keys) => Object.fromEntries(keys.map((k) => [k, ui[k] ?? null]));
 /** A choice or a form over an order (orderpage.js). */
