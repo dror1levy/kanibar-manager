@@ -236,7 +236,8 @@ again" (`readItemsAll`, one at a time). New documents are always read in the cur
 ## Rules applied to every document (`view`)
 
 - **Counted** unless it is excluded by the owner, a duplicate (same supplier, type and number, or
-  same name, day and total), a receipt for a tax invoice already here, from before the activity
+  same name, day and total; or a receipt that repeats a tax invoice/receipt: same supplier and
+  total, and the same number or day), a receipt for a tax invoice already here, from before the activity
   started (01/06/2026), not addressed to the business (waiting for approval), a sales document of
   the business itself, or not an invoice.
 - **Not counted, ever:** delivery notes and payment requests (`UNCOUNTED_TYPES`). The invoice
