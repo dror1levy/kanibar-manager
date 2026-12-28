@@ -12,7 +12,6 @@ import { renew, renewing } from './auth.js';
 import { CONFIG } from './config.js';
 import { AUTH, SCOPES } from './const.js';
 import { takeInbox, takeShared, waitingImport } from './importer.js';
-import { closeViewer } from './panel.js';
 import { sendPeople } from './peoplesync.js';
 import { staffProductList } from './settings.js';
 import { render as drawPage } from './shell.js';
@@ -76,14 +75,10 @@ narrow.addEventListener('change', () => { ui.psheet = null; render(); });
 // The date box closes on a click outside it.
 document.addEventListener('click', (e) => { if (ui.rp?.open && !e.target.closest?.('.rp, .range-ctl')) { ui.rp.open = false; ui.rp.a = null; render(); } });
 
-// The file panel closes on a click on an empty spot only: not on a control (a field, a button, a menu), and a click
-// on another row swaps the file instead.
+// The file panel has no such listener, by the owner's wish: it stays open, also from tab to tab, until another
+// invoice is clicked or it is closed on purpose (its × or the back button).
 // The add menu closes on a click elsewhere.
 document.addEventListener('click', (e) => { document.querySelectorAll('details.add-menu[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }); });
-document.addEventListener('click', (e) => {
-  if (!ui.viewer || e.target.closest?.('.viewer, .compare, [data-file], .overlay, input, select, textarea, button, a, label, summary, .multi')) return;
-  closeViewer();
-});
 window.addEventListener('beforeunload', (e) => { if (ui.busy) { e.preventDefault(); e.returnValue = ''; } });
 (async () => {
   // Loaded again (a new version of the site, or back from another page): the same screen as before.

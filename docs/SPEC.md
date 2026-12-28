@@ -26,6 +26,9 @@ filters and order in a bar at the bottom. The menu, tools, reports, order and fi
 the table's own filters and actions (`listFilters`, `asideGroups`), so a new filter or reason shows in both. A quick action
 on a row can be undone for a few seconds. In the file panel the details fill the screen and the file opens on a tap.
 
+**The file panel** stays open, also when moving between the tabs, until another invoice is clicked or it is closed on
+purpose (× or the back button). A click on an empty spot does not close it.
+
 **The back button** (`syncHistory`): goes back to the screen before, with its filters and scroll; what is open over the
 screen (the file panel, a comparison, a form) closes first. Each is an entry of the browser's history. A new kind of
 inner screen adds its `ui` field to `PLACE`; something new that opens over the screen joins `layers` and `closeTop`.
