@@ -21,3 +21,36 @@ Deno.test('another total, supplier, or both number and day is not a duplicate, n
     same(dups(doc('a', 1, INVOICE), doc('b', 2, { ...RECEIPT, ...more })), {});
 });
 Deno.test('two of one type are still compared as before', () => same(dups(doc('a', 1, INVOICE), doc('b', 2, INVOICE)), { b: 'a' }));
+
+const { linesIncludeVat, categoryOf, supplierKey } = await import('../invoices.js');
+const { fromExtraction } = await import('../read.js');
+const lines = (...totals) => totals.map((total) => ({ desc: 'מוצר', qty: 1, price: total, total, kind: 'product' }));
+Deno.test('lines that add up to the total include VAT, whatever the reading said (2026-12-28)', () => {
+  const d = { total: 118, vat: 18, beforeVat: 100 };
+  same(linesIncludeVat({ ...d, itemsVat: false, items: lines(100, 14, -14, 18) }), true);
+  same(linesIncludeVat({ ...d, itemsVat: true, items: lines(60, 40) }), false);
+  same(linesIncludeVat({ ...d, itemsVat: false, items: lines(60, 40) }), false);
+  same(linesIncludeVat({ ...d, itemsVat: false, items: lines(114) }), true); // one small line missed
+  same(linesIncludeVat({ ...d, itemsVat: true, items: lines(80) }), true);
+  same(linesIncludeVat({ ...d, beforeVat: null, total: -118, vat: -18, itemsVat: false, items: lines(-118) }), true);
+  same(linesIncludeVat({ total: 1000, vat: 5, beforeVat: 995, itemsVat: false, items: lines(1000) }), false); // cannot be told
+  same(linesIncludeVat({ total: 118, vat: null, itemsVat: false, items: lines(118) }), false);
+});
+const RECEIPT_BY_PLATFORM = { is_invoice: true, doc_type: 'tax_invoice_receipt', supplier_name: 'וולט לדוגמה', supplier_tax_id: '510000009', total: 118 };
+Deno.test("a shop's receipt issued by a platform belongs to the shop (2026-12-28)", () => {
+  data.invoices = [];
+  const x = fromExtraction({ ...RECEIPT_BY_PLATFORM, bought_from_name: 'חנות לדוגמה', bought_from_tax_id: '510000001', description: 'רכישה דרך Wolt' });
+  same([x.supplier, x.taxId, x.issuer], ['חנות לדוגמה', '510000001', { name: 'וולט לדוגמה', taxId: '510000009' }]);
+  const inv = { ...x, from: 'Wolt <info@wolt.com>' };
+  same([supplierKey(inv), supplierKey({ ...inv, taxId: null }), categoryOf(inv)], ['id:510000001', 'n:חנות לדוגמה', 'אחר']);
+});
+Deno.test("the platform's own invoice stays the platform's", () => {
+  for (const more of [{}, { bought_from_name: null, bought_from_tax_id: null }, { bought_from_name: 'וולט לדוגמה', bought_from_tax_id: '510000009' }]) {
+    const x = fromExtraction({ ...RECEIPT_BY_PLATFORM, ...more });
+    same([x.supplier, x.taxId, x.issuer], ['וולט לדוגמה', '510000009', null]);
+  }
+});
+Deno.test('the shop read as the customer too is not the customer', () => {
+  const x = fromExtraction({ ...RECEIPT_BY_PLATFORM, bought_from_name: 'חנות לדוגמה', bought_from_tax_id: '510000001', buyer_name: 'חנות לדוגמה', buyer_tax_id: '510000001' });
+  same([x.buyerName, x.buyerTaxId], [null, null]);
+});

@@ -1,5 +1,5 @@
 {
- "v": 1,
+ "v": 2,
  "models": [
   "gemini-3.5-flash-lite",
   "gemini-3.5-flash"
@@ -15,7 +15,11 @@
   "",
   "Also answer platform_lines. For a document of a delivery platform (Wolt, HAAT, Mishloha, 10bis, Cibus...): a sales invoice / sales report of the restaurant, or the platform's fee invoice (חשבונית עמלה) to the restaurant, summarise its content as SHORT lines, as few as are needed (usually 3-10), never one line per order. Each line: label = a short readable Hebrew name of 1-4 words (e.g. \"עמלת פלטפורמה 25%\", \"דמי משלוח\", \"קמפיין שיווקי\", \"הקמה\", \"עמלת אשראי\", \"זיכוי הזמנות\", \"הזמנות במזומן\", \"מכירות באשראי\"); NEVER campaign names or codes, promotion ids, order numbers, dates or other identifiers in the label. Lines of the same kind (several campaigns, many deliveries) are ONE line with their sum. category is one of: orders (sales / orders total), cash (orders paid in cash), commission (the % commission on orders), delivery (delivery / courier fees), marketing (campaigns, promotions, ads, discounts funded by the restaurant), subscription (monthly or fixed fees), setup (one-time setup / onboarding), card (card clearing fees), refund (credits, refunds, cancelled or corrected orders), other. amount = the line's amount as printed, before VAT when the document prints it so, negative when printed as a credit or deduction. Do not add VAT or totals as lines. platform_lines is [] for any document that is not from a delivery platform.",
   "",
-  "refers_to_invoice: on a credit note (חשבונית זיכוי), the number of the invoice it credits or refers to, when printed (e.g. \"זיכוי לחשבונית 51759\", \"אסמכתא\", \"מתייחס לחשבונית\"); null when not printed, and null on any other document."
+  "refers_to_invoice: on a credit note (חשבונית זיכוי), the number of the invoice it credits or refers to, when printed (e.g. \"זיכוי לחשבונית 51759\", \"אסמכתא\", \"מתייחס לחשבונית\"); null when not printed, and null on any other document.",
+  "",
+  "bought_from_name, bought_from_tax_id: some receipts are issued by an ordering platform for a purchase the business made in a shop. A Wolt receipt prints the platform under \"פרטי המנפיק\" and the shop under \"עבור רכישה ב\", with the shop's name and ח.פ. Give that shop's registered name and ח.פ (digits only) here, as printed; supplier_name and supplier_tax_id stay the platform's, and buyer_name is the customer (שם לקוח), never the shop. Both null on any other document, including the platform's own fee invoice (חשבונית עמלה) to the restaurant and the restaurant's sales documents.",
+  "",
+  "line_prices_include_vat: true when the lines add up to the total with VAT (a total marked \"כולל מע״מ\", most shop and Wolt receipts), false when they add up to the sum before VAT. A VAT percent printed beside a line does not mean its price is before VAT."
  ],
  "schema": {
   "type": "object",
@@ -226,6 +230,26 @@
      }
     ]
    },
+   "bought_from_name": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "bought_from_tax_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
    "platform_lines": {
     "type": "array",
     "items": {
@@ -372,6 +396,8 @@
    "payout_date",
    "line_prices_include_vat",
    "refers_to_invoice",
+   "bought_from_name",
+   "bought_from_tax_id",
    "platform_lines",
    "lines"
   ]
