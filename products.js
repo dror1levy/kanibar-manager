@@ -2,7 +2,7 @@
 
 import { PLATFORM_SITES, VAT_RATE } from './const.js';
 import { h, norm } from './dom.js';
-import { domainOf, SHARED_DOMAINS, signed } from './invoices.js';
+import { domainOf, linesIncludeVat, SHARED_DOMAINS, signed } from './invoices.js';
 import { data } from './state.js';
 
 // A unit as printed → [the unit it is counted in, the factor to it]: grams are counted as kg, ml as liters.
@@ -33,7 +33,7 @@ export function productLines(invs) {
     // Shown with VAT, as paid: line prices written before VAT get it added when the invoice charges VAT (produce has
     // none, and stays as is). A delivery note says nothing of VAT; its supplier's invoice charges it.
     const charges = (i.vat ?? 0) !== 0 || (i.docType === 'delivery_note' && i.vat == null);
-    const vat = i.itemsVat || !charges ? 1 : 1 / VAT_RATE;
+    const vat = linesIncludeVat(i) || !charges ? 1 : 1 / VAT_RATE;
     for (const l of i.items) {
       // A mark beside the name ("טחון בקר קפוא *") is not part of it.
       const desc = String(l.desc ?? '').replace(/[*#]+/g, ' ').replace(/\s+/g, ' ').trim();

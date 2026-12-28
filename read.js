@@ -3,7 +3,7 @@
 import { renew, withToken } from './auth.js';
 import { CONFIG } from './config.js';
 import { DRIVE } from './const.js';
-import { sleep } from './dom.js';
+import { norm, sleep } from './dom.js';
 import { client as gmailClient, mimeType } from './gmail.js';
 import { ourIds } from './invoices.js';
 import { cleanLines, PLAT_V } from './platlines.js';
@@ -18,6 +18,18 @@ export async function readFile(name, type, bytes) {
     if (e.auth) ui.stale = true;
     throw e;
   }
+}
+/** The shop a platform issued this receipt for (Wolt: "עבור רכישה ב"): the shop is the supplier, the platform only the
+ *  issuer. Null on any other document, and when the "shop" is the business itself (its own sales) or the issuer. */
+function boughtFrom(e) {
+  const digits = (v) => String(v ?? '').replace(/\D/g, '');
+  const name = e.bought_from_name?.trim(), taxId = digits(e.bought_from_tax_id) || null;
+  if (!name || norm(name) === norm(e.supplier_name) || (taxId && (taxId === digits(e.supplier_tax_id) || ourIds().includes(taxId)))) return null;
+  const out = { supplier: name, taxId, issuer: { name: e.supplier_name ?? null, taxId: digits(e.supplier_tax_id) || null } };
+  // The shop is sometimes read as the customer too: that is not who bought.
+  if (norm(e.buyer_name) === norm(name)) out.buyerName = null;
+  if (taxId && digits(e.buyer_tax_id) === taxId) out.buyerTaxId = null;
+  return out;
 }
 export function fromExtraction(e) {
   if (!e) return {};
@@ -41,6 +53,7 @@ export function fromExtraction(e) {
     refNumber: e.refers_to_invoice ? String(e.refers_to_invoice) : null,
     // A delivery platform's document as a few short labelled lines (the platforms tab's tables); platV says which shape.
     platLines: cleanLines(e.platform_lines) ?? [], platV: PLAT_V,
+    issuer: null, ...boughtFrom(e),
   };
 }
 

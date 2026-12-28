@@ -21,13 +21,14 @@ function buyerStatus(inv) {
 }
 // The sender of an email names its supplier; the sender of a WhatsApp message is whoever forwarded the photo (kept
 // in inv.from, shown in its panel), never the supplier.
-export const senderName = (inv) => (inv.source === 'whatsapp' ? '' : fromName(inv.from));
+// A shop's receipt that a platform issued and mailed (inv.issuer) says the platform's name there, not the shop's.
+export const senderName = (inv) => (inv.source === 'whatsapp' || inv.issuer ? '' : fromName(inv.from));
 const landlordOf = (inv) => LANDLORDS.find(([name]) => has(` ${inv.supplier ?? ''} ${senderName(inv)} `, name));
 
 // Senders that send for many businesses (invoicing services, free mail): their domain says nothing about the supplier.
 export const SHARED_DOMAINS = ['gmail.com', 'walla.co.il', 'walla.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'ezcount.co.il', 'invoice-one.com',
   'powerdoc.co.il', 'metronic.co.il', 'invoice-maven.co.il', 'greeninvoice.co.il', 'morning.co', 'icount.co.il', 'rivhit.co.il', 'cardcom.co.il', 'tranzila.com', 'sumit.co.il'];
-export const domainOf = (inv) => (/@([^>\s]+)/.exec(inv.from ?? '')?.[1] ?? '').toLowerCase().replace(/^(mail|notifications?|noreply|info|dpd)\./, '');
+export const domainOf = (inv) => inv.issuer ? '' : (/@([^>\s]+)/.exec(inv.from ?? '')?.[1] ?? '').toLowerCase().replace(/^(mail|notifications?|noreply|info|dpd)\./, '');
 /** A tax id worth grouping by. An Israeli company or person number has at most 9 digits: a longer run of digits is
  *  something else the reading took for it (a phone number, 05x-xxxxxxx). */
 const realId = (t) => (t && !/^\d{10,}$/.test(String(t).replace(/[\s-]/g, '')) ? t : null);
@@ -71,7 +72,8 @@ const hasWord = (text, w) => {
   return wordRe.get(w).test(text);
 };
 export function guessCategory(inv) {
-  const text = ` ${inv.supplier ?? ''} ${inv.from ?? ''} ${inv.description ?? ''} `;
+  // Bought through a platform: its name, in the sender and the description, says nothing about what was bought.
+  const text = inv.issuer ? ` ${inv.supplier ?? ''} ` : ` ${inv.supplier ?? ''} ${inv.from ?? ''} ${inv.description ?? ''} `;
   // A landlord's name decides only when nothing else in the name does ("משה ירקות" is produce).
   return CATEGORIES.find(([, words]) => words.some((w) => hasWord(text, w)))?.[0] ?? (landlordOf(inv) ? 'שכירות' : OTHER);
 }
@@ -171,3 +173,15 @@ export function view(list = live()) {
   });
 }
 export const signed = (inv) => (inv.total == null ? null : inv.docType === 'credit_note' ? -Math.abs(inv.total) : inv.total);
+/** Do the product lines' prices include VAT? The document's own sums say it: lines that add up to its total include
+ *  it, lines that add up to the sum before VAT do not. Only where they fit neither does what the reading said count,
+ *  and even then lines said to be before VAT that come nearer the total include it (a line is missed more often than added). */
+export function linesIncludeVat(inv) {
+  const said = !!inv.itemsVat, vat = Math.abs(inv.vat ?? 0), total = Math.abs(inv.total ?? 0);
+  const sum = Math.abs((inv.items ?? []).reduce((t, l) => t + (l.total ?? (l.qty ?? 0) * (l.price ?? 0)), 0));
+  if (!vat || !total || !sum) return said;
+  const net = inv.beforeVat != null ? Math.abs(inv.beforeVat) : total - vat, near = Math.max(1, total * 0.005);
+  if (total - net <= 2 * near) return said; // hardly any VAT in it: the two sums cannot be told apart
+  const toTotal = Math.abs(sum - total), toNet = Math.abs(sum - net);
+  return toTotal <= near ? true : toNet <= near ? false : said || toTotal < toNet;
+}

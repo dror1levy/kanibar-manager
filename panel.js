@@ -7,7 +7,7 @@ import { addDays, fmtDate, fmtQty, h, money, nameInput } from './dom.js';
 import { imageStage, openCompare, pdfFrame } from './fileview.js';
 import { reportList } from './filters.js';
 import { nameSupplier } from './identity.js';
-import { signed, supplierKey, view } from './invoices.js';
+import { linesIncludeVat, signed, supplierKey, view } from './invoices.js';
 import { emailUrl, FADE, labels } from './labels.js';
 import { productLines, productRaw } from './products.js';
 import { invoiceFile, readItems, reread } from './read.js';
@@ -71,7 +71,7 @@ function itemsCard(stored, supKey) {
   if (!Array.isArray(items)) return stored.fileId || stored.fileName ? box(null, h('div', { class: 'muted small' }, 'הפירוט עוד לא נקרא. ', readBtn('קרא פירוט'))) : null;
   if (!items.length) return box(0, h('div', { class: 'muted small' }, 'אין שורות מוצרים במסמך הזה. ', readBtn('קרא שוב')));
   const charges = (stored.vat ?? 0) !== 0 || (stored.docType === 'delivery_note' && stored.vat == null);
-  const f = stored.itemsVat || !charges ? 1 : VAT_RATE;
+  const f = linesIncludeVat(stored) || !charges ? 1 : VAT_RATE;
   const KIND = { shipping: 'משלוח', fee: 'עמלה', discount: 'הנחה', deposit: 'פיקדון', other: 'אחר' };
   const num = (n) => n == null ? '—' : (n * f).toLocaleString('he-IL', { maximumFractionDigits: 2 });
   const sum = items.reduce((t, l) => t + (l.total ?? 0), 0) * f;
@@ -252,6 +252,7 @@ export function viewer() {
     row('סוג', kindSelect, src('סוג')),
     row('מספר', editField('number', stored.number, null, (v) => v.trim(), 'תיקון מספר המסמך'), mark('number')),
     row('ח.פ ספק', editField('taxId', stored.taxId, null, (v) => v.replace(/\D/g, ''), 'תיקון מספר העוסק של הספק'), mark('taxId')),
+    cur.issuer ? row('הוזמן דרך', cur.issuer.name, h('span', { class: 'muted small' }, ' הפלטפורמה שהנפיקה את המסמך')) : null,
     row('תאריך', cur.date ? fmtDate(cur.date) : h('span', { class: 'warn-text' }, 'חסר'), mark('date'), src('date')),
     period ? row('תקופה', period, src('period')) : null,
     row('דיווח', reportSelect, h('span', { class: 'muted small' }, stored.report ? ' נקבע ידנית' : ' ' + how),

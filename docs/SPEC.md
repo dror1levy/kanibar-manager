@@ -228,6 +228,10 @@ dates and billing period, totals, VAT, the customer, and the product lines
 (`description, quantity, unit, unit_price, line_total, kind`). Reading is slow on purpose: one
 file at a time, a few seconds apart, waiting a minute when the free quota says 429.
 
+A receipt that a platform issued for a purchase in a shop (Wolt, "עבור רכישה ב")
+belongs to the shop: the shop is `supplier` and `taxId`, and the platform is kept in `issuer` (`name, taxId`), shown in the
+panel ("הוזמן דרך") and in the CSV. The platform's own fee invoices have no `issuer` and stay the platform's.
+
 For delivery-platform documents it also returns `platform_lines` (`label, category, amount`): a short Hebrew
 summary of the document, no campaign codes or ids (`platlines.js`). Stored as `platLines`, stamped `platV`.
 When the shape or prompt changes, bump `PLAT_V`: the platforms tab then offers "read platform documents
@@ -297,7 +301,8 @@ newer `touched`.
   its row in the products table: the names it merges, the invoices each was read in, and every
   purchase. The comparison above shows its charts and numbers. A second click closes it.
 - A product is a name and a unit: kg and units are never added together.
-- Prices and amounts are shown with VAT, as paid (produce, which has none, as is).
+- Prices and amounts are shown with VAT, as paid (produce, which has none, as is). Whether the lines read already include
+  it is told by the sums (`linesIncludeVat`): lines that add up to the document's total do, whatever the reading said.
 - A tax invoice that a credit note of the same total cancels is left out, and so is the credit
   note. A partial credit stays in, as a minus.
 - A monthly invoice that sums delivery notes gives its products through the notes, not twice. Notes
