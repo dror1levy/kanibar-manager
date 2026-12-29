@@ -83,7 +83,7 @@ or removed in Drive show too). Removing a share is done in Drive.
   server function (`cloud/`). Each email is scanned once (`data.scanned`).
 - **Delivery notes** (`fetchNotes`, `importNotes`): for a supplier who bills once a month, the
   notes in the mail from the same sender. Once fetched, every scan brings new ones
-  (`data.noteSenders`).
+  (`data.noteSenders`). A note that comes back with no products is read once more by itself (`readNote`).
 - **Shared to the installed app** (`sw.js`, `takeShared`, `importQueue`, `whatsapp.js`): one or
   more files, or a WhatsApp chat export with its media. Files are read one at a time, and a closed
   page picks up where it stopped. Files that are not invoices are remembered (`data.seenFiles`) so
@@ -286,7 +286,8 @@ newer `touched`.
   from its name ("10 יח'", `bunsPerPack`), else the owner's number, else 1 for a unit product. Sold (`bunsSold`): one bun
   per patty, mini for 90 g and large for 220/330 g (lamb included, combos one per patty); one ciabatta per sandwich
   (כריך…); one large per schnitzel burger and per Veggie burger. Burger or sandwich dishes with no bun rule are listed
-  apart, never guessed. Gap = bought − sold.
+  apart, never guessed. Gap = bought − sold. The bakery's delivery notes in the range that have no products (`unreadNotes`)
+  are listed under the table with a link to each: what they brought is missing from "bought".
 
 ## Suppliers and products
 

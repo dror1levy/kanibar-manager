@@ -1,5 +1,5 @@
 {
- "v": 2,
+ "v": 3,
  "models": [
   "gemini-3.5-flash-lite",
   "gemini-3.5-flash"
@@ -7,7 +7,7 @@
  "more": [
   "",
   "",
-  "Line items: copy every line as printed. quantity is the number in the quantity column (כמות, משקל, ק\"ג), in the unit the line is sold by; unit as printed (ק\"ג, יח', ליטר, קרטון, ארגז...), or \"ק\\\"ג\" when the column is a weight (משקל) and no unit is printed. unit_price is the price per that unit and line_total the line's amount, both as printed. kind \"deposit\" for a bottle or crate deposit (פיקדון). lines is [] when the document lists no items (a bill, a fee invoice).",
+  "Line items: copy every line as printed. quantity is the number in the quantity column (כמות, משקל, ק\"ג), in the unit the line is sold by; unit as printed (ק\"ג, יח', ליטר, קרטון, ארגז...), or \"ק\\\"ג\" when the column is a weight (משקל) and no unit is printed. unit_price is the price per that unit and line_total the line's amount, both as printed. kind \"deposit\" for a bottle or crate deposit (פיקדון). A delivery note (תעודת משלוח) lists the goods delivered, usually with no prices: is_invoice stays false, but always copy every one of its lines, with description and quantity, and null for the prices not printed. lines is [] only when the document lists no items (a bill, a fee invoice).",
   "",
   "Also answer platform_orders_total and platform_cash_total. When the document comes from a food delivery or ordering platform (Wolt, HAAT, Mishloha, 10bis, Cibus...) and states the total of the restaurant's orders or sales for the period (מכירות, סה\"כ הזמנות, הכנסה), give that total and the part of it paid in cash (מזומן), as printed, including VAT; platform_cash_total 0 when it says nothing was paid in cash, null when it does not say. Both null for any other document. A platform's monthly report (דוח חודשי) is is_invoice false, doc_type \"other\", with its month as the billing period; its supplier is the platform, never the restaurant.",
   "",

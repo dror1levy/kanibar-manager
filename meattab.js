@@ -3,7 +3,8 @@
 
 import { purchaseLines } from './credits.js';
 import { fmtDate, fmtQty, h, money } from './dom.js';
-import { bunGuess, BUNS, bunsPerPack, bunsSold, dishKey, KINDS, MEAT_V, meatSold, readReport, xlsxRows } from './meat.js';
+import { bunGuess, BUNS, bunsPerPack, bunsSold, dishKey, KINDS, MEAT_V, meatSold, readReport, unreadNotes, xlsxRows } from './meat.js';
+import { openFile } from './panel.js';
 import { supplierList } from './products.js';
 import { data, note, render, ui } from './state.js';
 import { save } from './store.js';
@@ -59,7 +60,7 @@ async function addSalesReport(file) {
 
 /** Buns bought from the bakery against the dishes sold that need one, by kind. Each product counts as the kind the owner
  *  chose (data.bunProducts) or its name says; a pack counts its buns (from its name, or the owner's number). */
-function bunsCard(prods, bs, rep) {
+function bunsCard(prods, bs, rep, unread) {
   const items = prods.map((p) => {
     const set = data.bunProducts?.[p.id], kind = set?.kind ?? bunGuess(p.name);
     const per = set?.per ?? bunsPerPack(p.name) ?? (p.unit === "יח'" ? 1 : null);
@@ -80,6 +81,8 @@ function bunsCard(prods, bs, rep) {
       h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'נמכרו מנות עם לחמנייה'), h('th', {}, 'נקנו'), h('th', {}, 'הפרש'), h('th', {}, 'מהקנייה'))),
       h('tbody', {}, ['mini', 'large', 'ciabatta'].map((k) => row(k)))),
     h('p', { class: 'muted small pad' }, ['mini', 'large', 'ciabatta'].map((k) => `${BUNS[k]}: ${what[k]}. `).join(''), 'הפרש = נקנה פחות נמכר.'),
+    unread.length ? h('p', { class: 'small pad warn-text' }, unread.length === 1 ? 'תעודת משלוח אחת נקלטה בלי מוצרים, ומה שכתוב בה חסר ב"נקנו". אפשר לפתוח אותה וללחוץ "קרא שוב": ' : `${unread.length} תעודות משלוח נקלטו בלי מוצרים, ומה שכתוב בהן חסר ב"נקנו". אפשר לפתוח כל אחת וללחוץ "קרא שוב": `,
+      unread.flatMap((i, n) => [n ? ', ' : '', h('a', { class: 'link', href: '#', 'data-file': '1', onclick: (e) => { e.preventDefault(); openFile(i); } }, `${i.number ?? 'בלי מספר'} (${fmtDate(i.date)})`)])) : null,
     bs.apart.length ? h('p', { class: 'small pad warn-text' }, 'מנות שהכללים לא יודעים איזו לחמנייה הן צריכות, ולא נספרו: ', bs.apart.map((l) => `${l.name} (${fmtQty(l.qty)})`).join(', ')) : null,
     items.length ? h('table', { class: 'grid' },
       h('thead', {}, h('tr', {}, h('th', {}, 'מוצר'), h('th', {}, 'נספר בתור'), h('th', {}, 'כמות'), h('th', {}, 'לחמניות ביחידה'), h('th', {}, 'לחמניות'))),
@@ -211,5 +214,5 @@ export function meatTab(all) {
 
   return h('div', {}, pickRow,
     h('p', { class: 'muted small' }, `דוח ${rep.file ?? ''}${rep.made ? `, הופק ${rep.made}` : ''}. ${rep.items.length} פריטים.`),
-    compare, bunsCard(boughtAll.filter((p) => p.bakery), bunsSold(sold), rep), tiles, missing, buys, detail);
+    compare, bunsCard(boughtAll.filter((p) => p.bakery), bunsSold(sold), rep, unreadNotes(all, (n) => BAKERY.test(n), rep.from, rep.to)), tiles, missing, buys, detail);
 }

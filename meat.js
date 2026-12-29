@@ -163,6 +163,15 @@ export function bunsSold(sold) {
   return { totals: t, lines, apart };
 }
 
+/** The delivery notes dated from..to whose reading gave no products (or failed): what they brought is missing from the
+ *  bought side. all: the invoices as view() gives them; ofSup: whether a supplier's name is the one asked about. A note
+ *  kept twice counts as read when one of the copies has its products. */
+export function unreadNotes(all, ofSup, from, to) {
+  const notes = all.filter((i) => i.docType === 'delivery_note' && !i.excluded && i.date >= from && i.date <= to && ofSup(i.supplierName ?? ''));
+  const read = new Set(notes.filter((i) => i.items?.length && i.number).map((i) => i.number));
+  return notes.filter((i) => !i.items?.length && !read.has(i.number)).sort((a, b) => a.date.localeCompare(b.date));
+}
+
 /** What a bakery product is, by its name: a kind of bun, or null. Quote marks are ignored ("ג'בטה", "גאבטה"). */
 export function bunGuess(name) {
   const n = String(name ?? '').replace(/['׳’`"״]/g, '');
