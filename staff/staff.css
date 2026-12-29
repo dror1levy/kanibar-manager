@@ -54,6 +54,11 @@ button.item:active { transform: scale(.99); }
 .item .meta { font-size: 13px; color: var(--ink-2); }
 .item .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .list { display: flex; flex-direction: column; gap: 8px; }
+.cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cats button { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 64px; padding: 10px 14px; text-align: start; line-height: 1.25; background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; }
+.cats button:active { transform: scale(.98); }
+.cats b { font-weight: 700; overflow-wrap: anywhere; }
+.cats small { font-size: 13px; color: var(--ink-2); }
 .pill { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; white-space: nowrap; flex: none; }
 .pill.low, .pill.new, .pill.open { background: var(--warning-bg); color: var(--warning); }
 .pill.out { background: var(--danger-bg); color: var(--danger); }

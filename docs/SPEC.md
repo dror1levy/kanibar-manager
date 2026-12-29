@@ -340,9 +340,12 @@ The look is "grill and charcoal" (owner, 2026-12-18): a charcoal header with a b
 - **Stock (shortages):** an employee finds a product by text or by voice (Hebrew speech recognition, the best of what
   was heard) and reports it running low or out, with a note; something not on the list is reported in free words.
   One open report a product: a second one updates it. Words used to find a product by a typo or by voice are learned.
-  The products are the admin app's: every product line read from the invoices, by the owner's names
-  (`productAlias`), without "not a product" (`productHidden`), once a name, with their suppliers (`staffProducts`
-  in `staffadmin.js`). The admin app sends them after each sign-in when they changed (and on "שלח עכשיו").
+  The products are the owner's own list, by category (`staff/products.js`, 2026-12-29): the stock tab opens on the
+  categories, a category lists its products, and the search goes over all of them. The owner renamed products whose name
+  was read badly from an invoice, so a name there need not be the invoice's product; joining the two is still to come.
+  A product the server knows by the same name is reported by its id, any other by its name. The admin app still sends its
+  own products (every product line read from the invoices, by `productAlias`, without `productHidden`: `staffProducts`
+  in `staffadmin.js`) after each sign-in when they changed; the employees' app uses only the words learned for them.
 - **Requests and suggestions:** two tabs. A request is for work tools and other things that are not stock (a
   whiteboard); a suggestion is how to work better. Only employees write them; everyone sees them, adds notes and
   "+1". A manager sets the status: request חדשה → אושרה → הגיע, or לא אושרה; suggestion פתוחה → יושמה, or לא מתאים.
