@@ -328,7 +328,9 @@ The look is "grill and charcoal" (owner, 2026-12-18): a charcoal header with a b
   empty (`MAIN` in `cloud/staff/shifts.js`), and "+ עוד עובד" adds more people, each in a role (also שליח). A tap on a
   place opens its sheet: put me in, a double shift, or one from the list, with the hours on a clock and a note; replacing
   someone is asked first and keeps the hours and the note. A person has one role in a shift, maybe another in the next.
-  The hours start from `USUAL`: a cook 10:30–17:00 and 17:00–23:30, a waiter 11:00–17:00 and 17:00–23:00. With one
+  The hours start from `USUAL`: a cook 10:30–17:00 and 17:00–23:30, a waiter 11:00–17:00 and 17:00–23:00. The clock
+  has only the restaurant's hours (`OPEN`, 10:30 to 01:00 at night), and for the end only those after the start; the server refuses others,
+  except one that was there before. With one
   person in a role in both shifts, the morning's end and the evening's start are one hour: one changed, so is the other.
   A double shift is one box over both. Last week can be copied. Every change is logged.
   The owner is not among those who can be put in a shift. Not taken from the shop: its
