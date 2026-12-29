@@ -18,9 +18,12 @@ test('a week: seven days open, the usual hours offered, today marked', async () 
   assert.equal(r.shifts.title, '13.12–19.12');
   assert.equal(r.shifts.days.length, 7);
   assert.equal(r.shifts.days[4].today, true);
-  assert.deepEqual(r.shifts.days[6].slots.evening.usual, { from: '16:00', to: '23:30' });
+  const hours = (s, role) => { const u = r.shifts.days[6].slots[s].usual[role]; return [u.from, u.to]; };
+  assert.deepEqual([hours('morning', 'kitchen'), hours('morning', 'service')], [['10:30', '17:00'], ['11:00', '17:00']]);
+  assert.deepEqual([hours('evening', 'kitchen'), hours('evening', 'service')], [['17:00', '23:30'], ['17:00', '23:00']]);
+  assert.deepEqual(r.shifts.roles.filter((x) => x.main).map((x) => x.text), ['טבח', 'מלצר']);
   assert.equal(r.shifts.empty, true);
-  assert.deepEqual(r.shifts.roles.map((x) => x.text), ['מטבח', 'שירות', 'שליחויות']);
+  assert.deepEqual(r.shifts.roles.map((x) => x.text), ['טבח', 'מלצר', 'שליח']);
   assert.equal(r.news, null);
 });
 
@@ -29,16 +32,16 @@ test('several people in a shift, each in a role and with their own hours', async
   await ops.shiftPut(noa, { day: 1, slot: 'evening', person: noa.key, role: 'service' });
   const r = await ops.shiftPut(noa, { day: 1, slot: 'evening', person: avi.key, role: 'kitchen', from: '17:00', to: '00:30' });
   assert.deepEqual(slot(r, 1, 'evening').map((p) => [p.name, p.roleText, p.from, p.to, p.mine]),
-    [['אבי', 'מטבח', '17:00', '00:30', false], ['נועה', 'שירות', '16:00', '23:30', true]]);
-  assert.deepEqual(r.shifts.log.map((x) => x.text), ['ערב שני: שיבוץ: אבי (מטבח, 17:00–00:30)', 'ערב שני: שיבוץ: נועה (שירות, 16:00–23:30)']);
+    [['אבי', 'טבח', '17:00', '00:30', false], ['נועה', 'מלצר', '17:00', '23:00', true]]);
+  assert.deepEqual(r.shifts.log.map((x) => x.text), ['ערב שני: שיבוץ: אבי (טבח, 17:00–00:30)', 'ערב שני: שיבוץ: נועה (מלצר, 17:00–23:00)']);
 });
 
 test('a person changes role, hours or note in a shift; one role a shift', async () => {
   const { ops } = setup();
   await ops.shiftPut(noa, { day: 2, slot: 'morning', person: avi.key, role: 'kitchen' });
   let r = await ops.shiftPut(owner, { day: 2, slot: 'morning', person: avi.key, role: 'service', to: '15:00', note: 'מחליף את רון' });
-  assert.deepEqual(slot(r, 2, 'morning').map((p) => [p.role, p.from, p.to, p.note]), [['service', '10:00', '15:00', 'מחליף את רון']]);
-  assert.equal(r.shifts.log[0].text, 'בוקר שלישי: אבי: תפקיד: שירות; שעות: 10:00–15:00; הערה: מחליף את רון');
+  assert.deepEqual(slot(r, 2, 'morning').map((p) => [p.role, p.from, p.to, p.note]), [['service', '10:30', '15:00', 'מחליף את רון']]);
+  assert.equal(r.shifts.log[0].text, 'בוקר שלישי: אבי: תפקיד: מלצר; שעות: 10:30–15:00; הערה: מחליף את רון');
   // Nothing new: nothing written.
   r = await ops.shiftPut(owner, { day: 2, slot: 'morning', person: avi.key });
   assert.equal(r.shifts.log.length, 2);
@@ -73,10 +76,10 @@ test('a double shift: morning and evening of one day, and off both', async () =>
   const { ops } = setup();
   await ops.shiftPut(noa, { day: 5, slot: 'evening', person: noa.key, role: 'service', from: '18:00' });
   let r = await ops.shiftDouble(noa, { day: 5, person: noa.key, role: 'kitchen' });
-  assert.deepEqual(slot(r, 5, 'morning').map((p) => [p.role, p.from, p.to]), [['kitchen', '10:00', '16:00']]);
+  assert.deepEqual(slot(r, 5, 'morning').map((p) => [p.role, p.from, p.to]), [['kitchen', '10:30', '18:00']]);
   // Her own hours in the evening are kept; the role is the double shift's.
-  assert.deepEqual(slot(r, 5, 'evening').map((p) => [p.role, p.from, p.to]), [['kitchen', '18:00', '23:30']]);
-  assert.equal(r.shifts.log[0].text, 'משמרת כפולה שישי: שיבוץ: נועה (מטבח)');
+  assert.deepEqual(slot(r, 5, 'evening').map((p) => [p.role, p.from, p.to]), [['kitchen', '18:00', '23:00']]);
+  assert.equal(r.shifts.log[0].text, 'משמרת כפולה שישי: שיבוץ: נועה (טבח)');
   r = await ops.shiftDouble(avi, { day: 5, person: noa.key, off: true });
   assert.equal(slot(r, 5, 'morning').length + slot(r, 5, 'evening').length, 0);
   assert.equal(r.shifts.log[0].text, 'משמרת כפולה שישי: הסרה: נועה');
@@ -95,4 +98,42 @@ test('last week copied, without one who left; the red dot is others\' changes', 
   assert.equal(r.shifts.log[0].text, 'הסידור הועתק משבוע 6.12–12.12');
   assert.equal(r.news, null);
   assert.equal((await later.shifts(avi)).news.week, '2026-12-13');
+});
+
+test('someone put in the place of another keeps its role, hours and note', async () => {
+  const { ops } = setup();
+  await ops.shiftPut(noa, { day: 1, slot: 'morning', person: noa.key, role: 'kitchen', from: '09:00', note: 'הזמנה גדולה' });
+  const r = await ops.shiftPut(noa, { day: 1, slot: 'morning', person: avi.key, instead: noa.key });
+  assert.deepEqual(slot(r, 1, 'morning').map((p) => [p.name, p.role, p.from, p.to, p.note]), [['אבי', 'kitchen', '09:00', '17:00', 'הזמנה גדולה']]);
+  assert.equal(r.shifts.log[0].text, 'בוקר שני: החלפה: אבי במקום נועה (טבח, 09:00–17:00)');
+  // The one to replace is gone meanwhile: nothing saved.
+  await assert.rejects(ops.shiftPut(noa, { day: 1, slot: 'morning', person: 'owner', instead: noa.key }), /shift changed/);
+});
+
+test('the change of hands is one hour, within a role', async () => {
+  const { ops } = setup();
+  await ops.shiftPut(noa, { day: 1, slot: 'morning', person: noa.key, role: 'kitchen', to: '16:00' });
+  await ops.shiftPut(noa, { day: 1, slot: 'evening', person: 'owner', role: 'service' });
+  let r = await ops.shiftPut(noa, { day: 1, slot: 'evening', person: avi.key, role: 'kitchen' });
+  assert.deepEqual(slot(r, 1, 'evening').map((p) => [p.role, p.from]), [['kitchen', '16:00'], ['service', '17:00']]);
+  r = await ops.shiftPut(noa, { day: 1, slot: 'evening', person: avi.key, from: '18:00' });
+  assert.equal(slot(r, 1, 'morning')[0].to, '18:00');
+  // It would end before it starts: refused, both as they were.
+  await assert.rejects(ops.shiftPut(noa, { day: 1, slot: 'evening', person: avi.key, from: '10:00' }), /bad hours/);
+  r = await ops.shifts(noa);
+  assert.deepEqual([slot(r, 1, 'morning')[0].to, slot(r, 1, 'evening')[0].from], ['18:00', '18:00']);
+  // A second cook: no telling who hands over to whom, nothing moves.
+  await ops.shiftPut(noa, { day: 1, slot: 'evening', person: noa.key, role: 'kitchen', from: '19:00' });
+  r = await ops.shiftPut(noa, { day: 1, slot: 'evening', person: avi.key, from: '17:30' });
+  assert.equal(slot(r, 1, 'morning')[0].to, '18:00');
+});
+
+test('a double shift in place of others, only in its role', async () => {
+  const { ops } = setup();
+  await ops.shiftPut(noa, { day: 2, slot: 'morning', person: avi.key, role: 'kitchen', from: '09:30' });
+  await ops.shiftPut(noa, { day: 2, slot: 'morning', person: 'owner', role: 'service' });
+  const r = await ops.shiftDouble(noa, { day: 2, person: noa.key, role: 'kitchen', over: [avi.key, 'owner'] });
+  assert.deepEqual(slot(r, 2, 'morning').map((p) => [p.name, p.role, p.from]), [['נועה', 'kitchen', '09:30'], ['בעלים', 'service', '11:00']]);
+  assert.deepEqual(slot(r, 2, 'evening').map((p) => [p.name, p.from, p.to]), [['נועה', '17:00', '23:30']]);
+  assert.equal(r.shifts.log[0].text, 'משמרת כפולה שלישי: שיבוץ: נועה (טבח) במקום אבי בבוקר');
 });

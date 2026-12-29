@@ -1,8 +1,10 @@
 // The restaurant's weekly shift schedule ("סידור משמרות"), from the Puff&Go shop's (its shifts.js), changed for
 // a restaurant (owner, 2026-12-18): a morning and an evening shift every day of the week (open all week), several
 // people in a shift, each in a role for that shift (kitchen, service, deliveries; the same person may be a cook in
-// one shift and a waiter in another, never two roles in one shift) and with their own hours. A double shift puts
-// one person in the morning and the evening of a day. Everyone (the employees and the owner) builds and changes it;
+// one shift and a waiter in another, never two roles in one shift) and with their own hours. A shift has a place for
+// a cook and a place for a waiter, shown even when empty, and more people when needed (owner, 2026-12-29); the rest is
+// as the shop's: the hours of the one who is replaced stay, and the change of hands is one hour for both shifts. A
+// double shift puts one person in the morning and the evening of a day. Everyone (the employees and the owner) builds and changes it;
 // each change is written down (who, what, when). The week can be copied from the one before.
 //
 // One record a week, by its Sunday ("2026-12-13", Israel's date): {week, cells: {"<day>-<slot>": {staff: [{key,
@@ -16,12 +18,14 @@ export const SLOT_TEXT = { morning: 'בוקר', evening: 'ערב' };
 export const DAY_TEXT = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 /** The roles of a shift, in the order they are shown. */
 export const ROLES = ['kitchen', 'service', 'delivery'];
-export const ROLE_TEXT = { kitchen: 'מטבח', service: 'שירות', delivery: 'שליחויות' };
-/**
- * The hours a person starts with when put in a shift; each is changed on the person. (A guess until the owner sets
- * the restaurant's hours: one place to change them.) The evening may end after midnight.
- */
-export const USUAL = { morning: { from: '10:00', to: '16:00' }, evening: { from: '16:00', to: '23:30' } };
+export const ROLE_TEXT = { kitchen: 'טבח', service: 'מלצר', delivery: 'שליח' };
+/** The places every shift has, empty or not (owner, 2026-12-29). */
+export const MAIN = ['kitchen', 'service'];
+/** The hours a person starts with when put in a shift, by role (owner, 2026-12-29); each is changed on the person. */
+export const USUAL = {
+  morning: { kitchen: { from: '10:30', to: '17:00' }, service: { from: '11:00', to: '17:00' }, delivery: { from: '11:00', to: '17:00' } },
+  evening: { kitchen: { from: '17:00', to: '23:30' }, service: { from: '17:00', to: '23:00' }, delivery: { from: '17:00', to: '23:00' } },
+};
 /** An hour before this is the night after the evening (a shift that ends at 00:30). */
 const NIGHT = '06:00';
 
@@ -59,6 +63,28 @@ const filled = (cells) => Object.values(cells ?? {}).some((c) => staffOf(c).leng
 const tidy = (rec) => { for (const [k, c] of Object.entries(rec.cells ?? {})) if (!staffOf(c).length) delete rec.cells[k]; };
 const roleOrder = (a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || (a.from || '').localeCompare(b.from || '') || a.name.localeCompare(b.name, 'he');
 
+/** The only one in [role] in a shift, or null: with two, there is no telling who hands over to whom. */
+const onlyOne = (cells, day, slot, role) => {
+  const list = staffOf(cells[cellKey(day, slot)]).filter((x) => x.role === role);
+  return list.length === 1 ? list[0] : null;
+};
+const otherSlot = (slot) => (slot === 'morning' ? 'evening' : 'morning');
+/** The hours [role] starts with in a shift: the usual ones, meeting the other shift's where someone is in it (as the shop's). */
+function usual(cells, day, slot, role) {
+  const u = USUAL[slot][role], other = onlyOne(cells, day, otherSlot(slot), role);
+  if (slot === 'morning') return { from: u.from, to: other?.from && late(other.from) > late(u.from) ? other.from : u.to };
+  return { from: other?.to && late(other.to) < late(u.to) ? other.to : u.from, to: u.to };
+}
+/** The morning's end and the evening's start are one hour for a role with one person in each: [x] changed, so does the other. */
+function meet(cells, day, slot, x) {
+  const other = onlyOne(cells, day, otherSlot(slot), x.role);
+  if (!other || !onlyOne(cells, day, slot, x.role)) return;
+  const [mine, theirs] = slot === 'morning' ? ['to', 'from'] : ['from', 'to'];
+  if (!x[mine] || other[theirs] === x[mine]) return;
+  other[theirs] = x[mine];
+  checkHours(other);
+}
+
 /** The week as everyone sees it. */
 function view(rec, week, people, me, today, idOf) {
   const mine = keyOf(me), id = shownAs(me, idOf);
@@ -70,14 +96,15 @@ function view(rec, week, people, me, today, idOf) {
       slots: Object.fromEntries(SLOTS.map((slot) => [slot, {
         staff: staffOf(cells[cellKey(i, slot)]).map((p) => ({ key: id(p.key), name: p.name, role: p.role, roleText: ROLE_TEXT[p.role] ?? '',
           from: p.from ?? '', to: p.to ?? '', note: p.note ?? '', mine: p.key === mine })).sort(roleOrder),
-        usual: USUAL[slot],
+        // By role. (from, to beside them: a waiter's, for a page still open from before 2026-12-29.)
+        usual: { ...usual(cells, i, slot, 'service'), ...Object.fromEntries(ROLES.map((role) => [role, usual(cells, i, slot, role)])) },
       }])),
     };
   });
   const who = (x) => ({ name: x.by, at: x.at, mine: x.byKey === mine });
   return {
     week, title: weekText(week), prev: addDays(week, -7), next: addDays(week, 7), now: weekOf(today), today,
-    days, empty: !filled(cells), roles: ROLES.map((r) => ({ key: r, text: ROLE_TEXT[r] })),
+    days, empty: !filled(cells), roles: ROLES.map((r) => ({ key: r, text: ROLE_TEXT[r], main: MAIN.includes(r) })),
     changed: rec?.at ? who(rec) : null,
     log: [...(rec?.log ?? [])].reverse().slice(0, 30).map((x) => ({ text: x.text, ...who(x) })),
     people: people.map((p) => ({ key: id(p.key), name: p.name, me: p.key === mine })),
@@ -135,15 +162,16 @@ export function shiftOps(store, clock = () => israel(), idOf = (k) => k) {
     },
 
     /**
-     * Puts a person in a shift, or changes their place in it ({week, day, slot, person, role, from, to, note}). A
-     * new one starts with the usual hours unless given; one already there keeps what is not given ('' clears).
-     * One role a person a shift.
+     * Puts a person in a shift, or changes their place in it ({week, day, slot, person, role, from, to, note,
+     * instead}). A new one starts with the usual hours unless given; one already there keeps what is not given (''
+     * clears). [instead]: the key of the one whose place they take, with its role, hours and note unless given; that
+     * one no longer there, nothing is saved. One role a person a shift.
      */
     async shiftPut(me, b) {
       const week = weekAsked(b.week, clock().date);
       const day = dayOf(b.day);
       if (!SLOTS.includes(b.slot)) throw new Error('bad shift');
-      const asked = text(b.person ?? '', 100);
+      const asked = text(b.person ?? '', 100), instead = text(b.instead ?? '', 100);
       if (!asked) throw new Error('unknown person');
       const ps = await people();
       const where = `${SLOT_TEXT[b.slot]} ${DAY_TEXT[day]}`;
@@ -152,22 +180,31 @@ export function shiftOps(store, clock = () => israel(), idOf = (k) => k) {
         const list = staffOf(rec.cells[k]);
         const p = findPerson(ps, asked, list), key = p.key;
         const was = list.find((x) => x.key === key);
-        const role = b.role == null && was ? was.role : roleOf(b.role);
+        const out = instead ? list.find((x) => x === meant(list, instead, idOf) && x.key !== key) ?? null : null;
+        if (instead && !out && !(instead === key || instead === idOf(key))) throw new Error('shift changed');
+        const base = out ?? was;
+        const role = b.role == null && base ? base.role : roleOf(b.role);
+        const start = base ?? { ...usual(rec.cells, day, b.slot, role), note: '' };
         const x = {
           key, name: p.name, role,
-          from: b.from == null ? was?.from ?? USUAL[b.slot].from : timeOf(b.from),
-          to: b.to == null ? was?.to ?? USUAL[b.slot].to : timeOf(b.to),
-          note: b.note == null ? was?.note ?? '' : text(b.note, 80),
+          from: b.from == null ? start.from ?? '' : timeOf(b.from),
+          to: b.to == null ? start.to ?? '' : timeOf(b.to),
+          note: b.note == null ? start.note ?? '' : text(b.note, 80),
         };
         checkHours(x);
-        rec.cells[k] = { staff: [...list.filter((y) => y.key !== key), x] };
-        if (!was) return `${where}: שיבוץ: ${p.name} (${ROLE_TEXT[role]}${hoursText(x.from, x.to) ? `, ${hoursText(x.from, x.to)}` : ''})`;
+        const hours = hoursText(x.from, x.to);
         const line = [];
-        if (was.role !== role) line.push(`תפקיד: ${ROLE_TEXT[role]}`);
-        if (hoursText(was.from, was.to) !== hoursText(x.from, x.to)) line.push(hoursText(x.from, x.to) ? `שעות: ${hoursText(x.from, x.to)}` : 'השעות נמחקו');
-        if ((was.note ?? '') !== x.note) line.push(x.note ? `הערה: ${x.note}` : 'ההערה נמחקה');
+        if (out) line.push(`החלפה: ${p.name} במקום ${out.name} (${ROLE_TEXT[role]}${hours ? `, ${hours}` : ''})`);
+        else if (!was) line.push(`שיבוץ: ${p.name} (${ROLE_TEXT[role]}${hours ? `, ${hours}` : ''})`);
+        else {
+          if (was.role !== role) line.push(`תפקיד: ${ROLE_TEXT[role]}`);
+          if (hoursText(was.from, was.to) !== hours) line.push(hours ? `שעות: ${hours}` : 'השעות נמחקו');
+        }
+        if (x.note !== (base?.note ?? '')) line.push(x.note ? `הערה: ${x.note}` : 'ההערה נמחקה');
         if (!line.length) throw new Error('no change');
-        return `${where}: ${p.name}: ${line.join('; ')}`;
+        rec.cells[k] = { staff: [...list.filter((y) => y !== was && y !== out), x] };
+        meet(rec.cells, day, b.slot, x);
+        return `${where}: ${was && !out ? `${p.name}: ` : ''}${line.join('; ')}`;
       }).catch((e) => { if (e.message !== 'no change') throw e; });
       return fresh(me, week);
     },
@@ -190,31 +227,42 @@ export function shiftOps(store, clock = () => israel(), idOf = (k) => k) {
     },
 
     /**
-     * A double shift ({week, day, person, role}): the person in the morning and the evening of that day, in that
-     * role, from the morning's start to the evening's end, so the two meet at the change of hands. Where they already
-     * are, their hours there are kept. Taken out of both: {off: true}.
+     * A double shift ({week, day, person, role, over}): the person in the morning and the evening of that day, in that
+     * role. [over]: the keys of those whose places in that role they take (the page asks first): a place taken keeps
+     * its hours and note. Where they already are, their hours there are kept; elsewhere the usual ones, so the two meet
+     * at the change of hands. Taken out of both: {off: true}.
      */
     async shiftDouble(me, b) {
       const week = weekAsked(b.week, clock().date);
       const day = dayOf(b.day);
       const asked = text(b.person ?? '', 100);
       if (!asked) throw new Error('unknown person');
+      const over = Array.isArray(b.over) ? b.over : [];
       const ps = await people();
       await changed(me, week, (rec) => {
-        let name = '';
+        let name = '', key = '';
         const role = b.off ? null : roleOf(b.role);
+        const replaced = [], empty = [];
         for (const slot of SLOTS) {
           const k = cellKey(day, slot);
           const list = staffOf(rec.cells[k]);
           const was = meant(list, asked, idOf);
-          if (b.off) { if (was) { name = was.name; rec.cells[k] = { staff: list.filter((x) => x.key !== was.key) }; } continue; }
-          const p = findPerson(ps, asked, list), key = p.key;
-          name = p.name;
-          const x = was ? { ...was, role } : { key, name: p.name, role, ...USUAL[slot], note: '' };
-          rec.cells[k] = { staff: [...list.filter((y) => y.key !== key), x] };
+          if (b.off) { if (was) { name = was.name; rec.cells[k] = { staff: list.filter((x) => x !== was) }; } continue; }
+          ({ key, name } = findPerson(ps, asked, list));
+          const out = was?.role === role ? null : list.find((x) => x.role === role && x.key !== key && (over.includes(x.key) || over.includes(idOf(x.key))));
+          if (out) replaced.push(`${out.name} ב${SLOT_TEXT[slot]}`);
+          const base = out ?? was;
+          if (base) rec.cells[k] = { staff: [...list.filter((x) => x !== was && x !== out), { ...base, key, name, role }] };
+          else empty.push(slot);
+        }
+        // The empty ones last: their hours start from the other shift's.
+        for (const slot of empty) {
+          const k = cellKey(day, slot);
+          rec.cells[k] = { staff: [...staffOf(rec.cells[k]), { key, name, role, ...usual(rec.cells, day, slot, role), note: '' }] };
         }
         if (!name) throw new Error('no change');
-        return b.off ? `משמרת כפולה ${DAY_TEXT[day]}: הסרה: ${name}` : `משמרת כפולה ${DAY_TEXT[day]}: שיבוץ: ${name} (${ROLE_TEXT[role]})`;
+        return b.off ? `משמרת כפולה ${DAY_TEXT[day]}: הסרה: ${name}`
+          : `משמרת כפולה ${DAY_TEXT[day]}: שיבוץ: ${name} (${ROLE_TEXT[role]})${replaced.length ? ` במקום ${replaced.join(' ו')}` : ''}`;
       }).catch((e) => { if (e.message !== 'no change') throw e; });
       return fresh(me, week);
     },

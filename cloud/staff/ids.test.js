@@ -61,6 +61,20 @@ test('the id the page was given finds the same person, and what is kept is still
   assert.equal((await ops.tasks(noa)).open[0].forMe, false);
 });
 
+test('taking someone\'s place, and a double shift over someone, by the ids of the page', async () => {
+  for (const id of [publicId, (k) => k]) {
+    const ops = setup();
+    await ops.shiftPut(noa, { day: 1, slot: 'evening', person: id(avi.key), role: 'kitchen', from: '18:00' });
+    let r = clean(await ops.shiftPut(noa, { day: 1, slot: 'evening', person: id(noa.key), instead: id(avi.key) }));
+    assert.deepEqual(r.shifts.days[1].slots.evening.staff.map((p) => [p.name, p.role, p.from]), [['נועה', 'kitchen', '18:00']]);
+    await assert.rejects(ops.shiftPut(noa, { day: 1, slot: 'evening', person: id(rona.key), instead: id(avi.key) }), /shift changed/);
+    r = clean(await ops.shiftPut(noa, { day: 1, slot: 'evening', person: id(noa.key), instead: id(noa.key), note: 'כאן' }));
+    assert.deepEqual(r.shifts.days[1].slots.evening.staff.map((p) => [p.name, p.note]), [['נועה', 'כאן']]);
+    r = clean(await ops.shiftDouble(noa, { day: 1, person: id(avi.key), role: 'kitchen', over: [id(noa.key)] }));
+    assert.deepEqual(['morning', 'evening'].map((x) => r.shifts.days[1].slots[x].staff.map((p) => p.name)), [['אבי'], ['אבי']]);
+  }
+});
+
 test('the owner still gets the keys (the wages tab links hours by them)', async () => {
   const ops = setup();
   const r = await ops.shiftPut(owner, { day: 1, slot: 'morning', person: avi.key, role: 'kitchen' });

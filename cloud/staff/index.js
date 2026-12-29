@@ -23,7 +23,8 @@ const CLIENT_ID = (process.env.CLIENT_ID ?? '').trim();
 const OWNER_EMAIL = (process.env.OWNER_EMAIL ?? '').trim().toLowerCase();
 const ORIGINS = (process.env.ORIGINS ?? '').split(/[,;]/).map((s) => s.trim()).filter(Boolean);
 const OWNER_NAME = 'בעלים';
-const ROLES = ['manager'];
+/** An employee's role: a manager decides on requests and closes shortages; a cook and a waiter (owner, 2026-12-29) are named as in a shift (shifts.js). */
+const ROLES = ['manager', 'kitchen', 'service'];
 const roleIn = (r) => (ROLES.includes(r) ? r : null);
 
 // --- who is asking -------------------------------------------------------------------------------------------
@@ -122,7 +123,7 @@ const ops = {
     await db.doc(`employees/${key}`).update({ active: b.active === true });
     return ops.employees();
   },
-  /** An employee's role ({key, role: "manager" | null}). */
+  /** An employee's role ({key, role: "manager" | "kitchen" | "service" | null}). */
   async role(me, b) {
     const key = text(b.key, 40).replace(/[^A-Za-z0-9_-]/g, '');
     if (!key) throw new Error('bad employee');

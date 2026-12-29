@@ -317,16 +317,21 @@ search, back button and install card; the shop's register, debts, barcodes, stor
 The look is "grill and charcoal" (owner, 2026-12-18): a charcoal header with a burger, ember buttons, cream pages.
 
 - **Who:** each employee has a personal link (`staff/#k=<key>`), made in the admin app (⚙ settings, "אפליקציית
-  העובדים"): add, copy or send by WhatsApp, turn off, make a manager. A manager also decides on requests and marks
+  העובדים"): add, copy or send by WhatsApp, a tick for active or not (not active: the link stops working), and a role: מנהל, טבח or מלצר (owner, 2026-12-29; one from
+  before may have none). The role does not limit which place in a shift one is put in. A manager also decides on requests and marks
   shortages ordered / arrived. The owner uses the app through a manager link of their own.
 - **Home:** a product search (typing or the microphone), three quick actions (shortage, request, suggestion), tasks
   (as the shop's: for everyone, a person or a shift, maybe by a day) with what needs someone now (an empty shift today,
   open shortages and requests waiting, for a manager), and today's shifts.
-- **Shifts:** a week, Sunday to Saturday, a morning and an evening shift every day (open all week). Several people a
-  shift, each in a role for that shift (מטבח, שירות, שליחויות; a person may be a cook in one shift and a waiter in
-  another) and with their own hours, starting from `USUAL` in `cloud/staff/shifts.js` (10:00–16:00, 16:00–23:30: a
-  guess until the owner gives the restaurant's hours). A double shift puts one person in both shifts of a day. Last
-  week can be copied. Every change is logged.
+- **Shifts:** as the shop's (owner, 2026-12-29): a table of the week, Sunday to Saturday, a row a day (open all week),
+  morning and evening side by side. Every shift has a place for a cook (טבח) and one for a waiter (מלצר), shown even when
+  empty (`MAIN` in `cloud/staff/shifts.js`), and "+ עוד עובד" adds more people, each in a role (also שליח). A tap on a
+  place opens its sheet: put me in, a double shift, or one from the list, with the hours on a clock and a note; replacing
+  someone is asked first and keeps the hours and the note. A person has one role in a shift, maybe another in the next.
+  The hours start from `USUAL`: a cook 10:30–17:00 and 17:00–23:30, a waiter 11:00–17:00 and 17:00–23:00. With one
+  person in a role in both shifts, the morning's end and the evening's start are one hour: one changed, so is the other.
+  A double shift is one box over both. Last week can be copied. Every change is logged. Not taken from the shop: its
+  holidays and birthdays, closed days, and the notice to the owner's phone.
 - **Stock (shortages):** an employee finds a product by text or by voice (Hebrew speech recognition, the best of what
   was heard) and reports it running low or out, with a note; something not on the list is reported in free words.
   One open report a product: a second one updates it. Words used to find a product by a typo or by voice are learned.
