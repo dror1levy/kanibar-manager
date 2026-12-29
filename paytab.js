@@ -28,10 +28,10 @@ const people = (gone = false) => Object.entries(pay().people).filter(([, p]) => 
 // --- the shifts of the employees' app ---------------------------------------------------------------------------
 const staff = { at: 0, busy: false, error: null, list: null };
 const hash = async (key) => (await sha256(new TextEncoder().encode('kanibar-pay ' + key))).slice(0, 16);
-/** The employees of the app: name and hash. Their keys (each opens the app as that employee) are never kept. */
+/** The employees of the app: name and hash (of the person, who stays the same when their link is replaced). Their keys (each opens the app as that employee) are never kept. */
 async function staffList() {
   const r = await call(ui.token, 'employees');
-  staff.list = await Promise.all(r.employees.map(async (e) => ({ name: e.name, active: e.active, id: await hash(e.key) })));
+  staff.list = await Promise.all(r.employees.map(async (e) => ({ name: e.name, active: e.active, id: await hash(e.person ?? e.key) })));
 }
 /** Brings the shifts that are over into the unpaid hours, when the tab opens and at most every ten minutes. */
 async function sync(force = false) {

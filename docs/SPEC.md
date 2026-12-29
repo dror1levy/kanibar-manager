@@ -208,7 +208,7 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
   the employees' app (`takeShifts`): when the tab opens, for employees linked to that app, only days that are over, from the
   day the employee is followed (`since`). These are the *planned* hours; the owner corrects them, and then they are no longer
   overwritten. A shift changed or removed in the schedule changes here while unpaid and untouched; one removed here stays
-  removed (`off`). The link is a hash of the employee's key, never the key itself.
+  removed (`off`). The link is a hash of the person's key (their first link's, `person`), never the key itself.
 - **Rates** (`rates`: date → ₪ an hour from that date): hours × rate and nothing more. No overtime, breaks, travel or tax.
 - **A payment** (`pay.paid`) covers the hours ticked and keeps a copy of them with their rate (`lines`), so later changes
   never alter it. With no hours it is an advance, or, with `close`, wages whose hours were not written down (shown as such, never set off). Paid less or more than due: the rest carries to the next payment, or, by
@@ -318,7 +318,9 @@ The look is "grill and charcoal" (owner, 2026-12-18): a charcoal header with a b
 
 - **Who:** each employee has a personal link (`staff/#k=<key>`), made in the admin app (⚙ settings, "אפליקציית
   העובדים"): add, copy or send by WhatsApp, a tick for active or not (not active: the link stops working), and a role: מנהל, טבח or מלצר (owner, 2026-12-29; one from
-  before may have none). The role does not limit which place in a shift one is put in. A manager also decides on requests and marks
+  before may have none), or a new link in place of one that others may have (`relink`: the old one stops at once). The link's key and the
+  person are kept apart (`employees.js`): shifts, tasks, requests and the wages go by the person, the key of their first link, so a new link
+  changes none of them. The role does not limit which place in a shift one is put in. A manager also decides on requests and marks
   shortages ordered / arrived. The owner uses the app through a manager link of their own.
 - **Home:** a product search (typing or the microphone), three quick actions (shortage, request, suggestion), tasks
   (as the shop's: for everyone, a person or a shift, maybe by a day) with what needs someone now (an empty shift today,

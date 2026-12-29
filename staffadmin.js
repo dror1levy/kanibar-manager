@@ -71,6 +71,11 @@ export function staffCard({ st, token, products, h, fold, render, note }) {
     if (!role.value) return note('צריך לבחור תפקיד: מנהל, טבח או מלצר.');
     run('hire', { name: n, role: role.value }, (r) => { st.made = { key: r.key, name: n }; });
   };
+  // A new link in place of one that others may have: the person, and all that is written about them, stays.
+  const relink = (e) => {
+    if (!confirm(`להחליף את הקישור של ${e.name}? הקישור הישן יפסיק לעבוד מיד, וצריך לשלוח את החדש. המשמרות, המשימות והשכר לא משתנים.`)) return;
+    run('relink', { key: e.key }, (r) => { st.made = { key: r.key, name: e.name, again: true }; });
+  };
   // Whether the link works; turning it off is asked first, and "no" puts the tick back.
   const active = (e) => h('label', { class: 'staff-on' }, h('input', { type: 'checkbox', checked: e.active, onchange: (ev) => {
     if (!ev.target.checked && !confirm(`להפוך את ${e.name} ללא פעיל? הקישור יפסיק לעבוד עד שתסמן שוב.`)) { ev.target.checked = true; return; }
@@ -83,6 +88,7 @@ export function staffCard({ st, token, products, h, fold, render, note }) {
     h('td', {}, e.active ? [
       h('button', { class: 'link small', onclick: () => copy(e.key, e.name) }, 'העתק קישור'),
       h('a', { class: 'link small', href: whatsapp(e.key, e.name), target: '_blank', rel: 'noopener' }, 'וואטסאפ'),
+      h('button', { class: 'link small', onclick: () => relink(e) }, 'קישור חדש'),
     ] : null)));
   return fold('staff', 'אפליקציית העובדים',
     h('p', { class: 'muted' }, 'לכל עובד קישור אישי לאפליקציה: משמרות, דיווח על חוסרים, בקשות לציוד והצעות לשיפור. מנהל גם מאשר בקשות ומסמן חוסרים שהוזמנו. ',
@@ -91,7 +97,7 @@ export function staffCard({ st, token, products, h, fold, render, note }) {
     st.error ? h('p', { class: 'msg error' }, st.error) : null,
     st.loading && !st.list ? h('p', { class: 'muted' }, 'טוען…') : null,
     rows.length ? h('table', { class: 'staff' }, h('tbody', {}, rows)) : null,
-    st.made ? h('p', { class: 'msg ok' }, `נוצר קישור ל${st.made.name}. `,
+    st.made ? h('p', { class: 'msg ok' }, `${st.made.again ? 'נוצר קישור חדש' : 'נוצר קישור'} ל${st.made.name}. ${st.made.again ? 'הישן כבר לא עובד. ' : ''}`,
       h('button', { class: 'link', onclick: () => copy(st.made.key, st.made.name) }, 'העתק'),
       h('a', { class: 'link', href: whatsapp(st.made.key, st.made.name), target: '_blank', rel: 'noopener' }, 'שלח בוואטסאפ')) : null,
     token ? h('div', { class: 'staff-add' }, name, role, h('button', { class: 'primary', onclick: hire }, 'הוסף עובד')) : null,

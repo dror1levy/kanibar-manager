@@ -12,6 +12,7 @@ import functions from '@google-cloud/functions-framework';
 import { Firestore, FieldValue } from '@google-cloud/firestore';
 import { randomBytes } from 'node:crypto';
 import { text } from './common.js';
+import { activePeople, employeeOps, signedIn } from './employees.js';
 import { errorOut, isId, publicId } from './ids.js';
 import { shiftOps, SHIFT_OPS } from './shifts.js';
 import { requestOps, REQUEST_OPS } from './requests.js';
@@ -23,9 +24,6 @@ const CLIENT_ID = (process.env.CLIENT_ID ?? '').trim();
 const OWNER_EMAIL = (process.env.OWNER_EMAIL ?? '').trim().toLowerCase();
 const ORIGINS = (process.env.ORIGINS ?? '').split(/[,;]/).map((s) => s.trim()).filter(Boolean);
 const OWNER_NAME = 'בעלים';
-/** An employee's role: a manager decides on requests and closes shortages; a cook and a waiter (owner, 2026-12-29) are named as in a shift (shifts.js). */
-const ROLES = ['manager', 'kitchen', 'service'];
-const roleIn = (r) => (ROLES.includes(r) ? r : null);
 
 // --- who is asking -------------------------------------------------------------------------------------------
 const signIns = new Map(); // token -> {owner, until}
@@ -60,10 +58,7 @@ async function isOwnerSignIn(auth) {
 /** {owner, name, key, role} or null. */
 async function who(auth, key) {
   if (auth && await isOwnerSignIn(auth)) return { owner: true, name: OWNER_NAME, key: null, role: null };
-  if (!key || key.length < 16 || key.length > 100 || !/^[A-Za-z0-9_-]+$/.test(key)) return null;
-  const doc = await db.doc(`employees/${key}`).get();
-  if (!doc.exists || doc.get('active') === false) return null;
-  return { owner: false, name: doc.get('name'), key, role: roleIn(doc.get('role')) };
+  return signedIn(employees, key);
 }
 
 // --- stores --------------------------------------------------------------------------------------------------
@@ -82,11 +77,24 @@ const collection = (name) => ({
     });
   },
 });
+/** The employees' links, each under its key (employees.js). */
+const linkOf = (key) => db.doc(`employees/${key}`);
+const employees = {
+  async all() { return (await db.collection('employees').get()).docs.map((d) => ({ ...d.data(), key: d.id, at: d.get('at')?.toMillis?.() ?? null })); },
+  async get(key) { const d = await linkOf(key).get(); return d.exists ? d.data() : null; },
+  async add(key, rec) { await linkOf(key).set({ ...rec, at: FieldValue.serverTimestamp() }); },
+  async set(key, fields) { await linkOf(key).update(fields); },
+  async replace(old, change, key) {
+    await db.runTransaction(async (t) => {
+      const d = await t.get(linkOf(old));
+      const { was, now } = change(d.exists ? d.data() : null);
+      t.update(linkOf(old), was);
+      t.set(linkOf(key), { ...now, at: FieldValue.serverTimestamp() });
+    });
+  },
+};
 /** Who may be put in a shift or given a task: the active employees and the owner. */
-async function people() {
-  const staff = (await db.collection('employees').get()).docs.filter((d) => d.get('active') !== false).map((d) => ({ key: d.id, name: d.get('name') }));
-  return [...staff, { key: 'owner', name: OWNER_NAME }];
-}
+const people = async () => [...await activePeople(employees), { key: 'owner', name: OWNER_NAME }];
 const weeks = collection('shifts');
 const CATALOG = db.doc('stock/catalog');
 
@@ -102,34 +110,8 @@ const ops = {
     return { me: { name: me.name, owner: me.owner, role: me.role, boss: me.owner || me.role === 'manager' } };
   },
 
-  // --- the owner only ---------------------------------------------------------------------------------------
-  async employees() {
-    const all = await db.collection('employees').get();
-    return { employees: all.docs.map((d) => ({ key: d.id, name: d.get('name'), active: d.get('active') !== false, role: roleIn(d.get('role')), at: d.get('at')?.toMillis?.() ?? null }))
-      .sort((a, b) => b.active - a.active || a.name.localeCompare(b.name, 'he')) };
-  },
-  /** A new employee's personal key: it is their link. */
-  async hire(me, b) {
-    const name = text(b.name, 40);
-    if (!name) throw new Error('no name');
-    const key = randomBytes(18).toString('base64url');
-    await db.doc(`employees/${key}`).set({ name, active: true, role: roleIn(b.role), at: FieldValue.serverTimestamp() });
-    return { key, ...(await ops.employees()) };
-  },
-  /** Turns an employee's link off ({key}), or on again ({key, active: true}). */
-  async revoke(me, b) {
-    const key = text(b.key, 40).replace(/[^A-Za-z0-9_-]/g, '');
-    if (!key) throw new Error('bad employee');
-    await db.doc(`employees/${key}`).update({ active: b.active === true });
-    return ops.employees();
-  },
-  /** An employee's role ({key, role: "manager" | "kitchen" | "service" | null}). */
-  async role(me, b) {
-    const key = text(b.key, 40).replace(/[^A-Za-z0-9_-]/g, '');
-    if (!key) throw new Error('bad employee');
-    await db.doc(`employees/${key}`).update({ role: roleIn(b.role) });
-    return ops.employees();
-  },
+  // The owner only: employees, hire, revoke, role, relink (employees.js).
+  ...employeeOps(employees, () => randomBytes(18).toString('base64url')),
 };
 
 const EMPLOYEE_OPS = new Set(['me', ...SHIFT_OPS, ...REQUEST_OPS, ...TASK_OPS, ...STOCK_OPS]);
