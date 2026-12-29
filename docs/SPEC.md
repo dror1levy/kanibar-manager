@@ -317,7 +317,8 @@ search, back button and install card; the shop's register, debts, barcodes, stor
 The look is "grill and charcoal" (owner, 2026-12-18): a charcoal header with a burger, ember buttons, cream pages.
 
 - **Who:** each employee has a personal link (`staff/#k=<key>`), made in the admin app (⚙ settings, "אפליקציית
-  העובדים"): add, copy or send by WhatsApp, turn off, make a manager. A manager also decides on requests and marks
+  העובדים"): add, copy or send by WhatsApp, a tick for active or not (not active: the link stops working), and a role: מנהל, טבח or מלצר (owner, 2026-12-29; one from
+  before may have none). The role does not limit which place in a shift one is put in. A manager also decides on requests and marks
   shortages ordered / arrived. The owner uses the app through a manager link of their own.
 - **Home:** a product search (typing or the microphone), three quick actions (shortage, request, suggestion), tasks
   (as the shop's: for everyone, a person or a shift, maybe by a day) with what needs someone now (an empty shift today,

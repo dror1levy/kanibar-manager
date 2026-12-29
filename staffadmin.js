@@ -7,6 +7,8 @@ import { CONFIG } from './config.js';
 const STAFF_URL = ['localhost', '127.0.0.1'].includes(location.hostname) ? new URL('staff/', location.href.replace(/[?#].*$/, '')).href
   : 'https://dror1levy.github.io/kanibar-staff/';
 const SENT = 'kanibar-staff-catalog';
+/** The roles an employee may have (owner, 2026-12-29), as the server keeps them (ROLES in cloud/staff/index.js). */
+const ROLES = [['manager', 'מנהל'], ['kitchen', 'טבח'], ['service', 'מלצר']];
 
 export async function call(token, op, body = {}) {
   const r = await fetch(CONFIG.staff, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ op, ...body }) });
@@ -58,22 +60,30 @@ export function staffCard({ st, token, products, h, fold, render, note }) {
     catch { prompt('העתק את הקישור:', link(k)); }
   };
   const whatsapp = (k, name) => `https://wa.me/?text=${encodeURIComponent(`היי ${name}, זה הקישור האישי שלך לאפליקציית העובדים של קניבר (לא להעביר לאחרים):\n${link(k)}`)}`;
-  const run = (op, body, done) => call(token, op, body).then((r) => { if (r.employees) st.list = r.employees; done?.(r); render(); }, (e) => note(e.message));
+  const run = (op, body, done) => call(token, op, body).then((r) => { if (r.employees) st.list = r.employees; done?.(r); render(); }, (e) => { note(e.message); render(); });
   const name = h('input', { type: 'text', placeholder: 'שם העובד', id: 'staff-new-name' });
-  const boss = h('input', { type: 'checkbox' });
+  /** A role to choose; [none]: what is shown for one with no role yet. */
+  const roleSelect = (now, none, attrs) => h('select', attrs, [['', none], ...ROLES].map(([v, t]) => h('option', { value: v, selected: (now ?? '') === v }, t)));
+  const role = roleSelect(null, 'תפקיד…', { 'aria-label': 'התפקיד של העובד החדש' });
   const hire = () => {
     const n = name.value.trim();
     if (!n) return note('צריך לכתוב שם.');
-    run('hire', { name: n, role: boss.checked ? 'manager' : null }, (r) => { st.made = { key: r.key, name: n }; });
+    if (!role.value) return note('צריך לבחור תפקיד: מנהל, טבח או מלצר.');
+    run('hire', { name: n, role: role.value }, (r) => { st.made = { key: r.key, name: n }; });
   };
+  // Whether the link works; turning it off is asked first, and "no" puts the tick back.
+  const active = (e) => h('label', { class: 'staff-on' }, h('input', { type: 'checkbox', checked: e.active, onchange: (ev) => {
+    if (!ev.target.checked && !confirm(`להפוך את ${e.name} ללא פעיל? הקישור יפסיק לעבוד עד שתסמן שוב.`)) { ev.target.checked = true; return; }
+    run('revoke', { key: e.key, active: ev.target.checked });
+  } }), 'פעיל');
   const rows = (st.list ?? []).map((e) => h('tr', { class: e.active ? null : 'muted' },
-    h('td', {}, h('strong', {}, e.name), e.role === 'manager' ? h('span', { class: 'muted small' }, ' · מנהל') : null, e.active ? null : h('span', { class: 'small' }, ' · מושבת')),
+    h('td', {}, h('strong', {}, e.name)),
+    h('td', {}, roleSelect(e.role, 'בלי תפקיד', { 'aria-label': `התפקיד של ${e.name}`, onchange: (ev) => run('role', { key: e.key, role: ev.target.value || null }) })),
+    h('td', {}, active(e)),
     h('td', {}, e.active ? [
       h('button', { class: 'link small', onclick: () => copy(e.key, e.name) }, 'העתק קישור'),
       h('a', { class: 'link small', href: whatsapp(e.key, e.name), target: '_blank', rel: 'noopener' }, 'וואטסאפ'),
-      h('button', { class: 'link small', onclick: () => run('role', { key: e.key, role: e.role === 'manager' ? null : 'manager' }) }, e.role === 'manager' ? 'בטל מנהל' : 'הפוך למנהל'),
-      h('button', { class: 'link small danger', onclick: () => { if (confirm(`להשבית את הקישור של ${e.name}? הוא לא יוכל להיכנס יותר.`)) run('revoke', { key: e.key }); } }, 'השבת'),
-    ] : h('button', { class: 'link small', onclick: () => run('revoke', { key: e.key, active: true }) }, 'הפעל מחדש'))));
+    ] : null)));
   return fold('staff', 'אפליקציית העובדים',
     h('p', { class: 'muted' }, 'לכל עובד קישור אישי לאפליקציה: משמרות, דיווח על חוסרים, בקשות לציוד והצעות לשיפור. מנהל גם מאשר בקשות ומסמן חוסרים שהוזמנו. ',
       h('a', { class: 'link', href: STAFF_URL, target: '_blank', rel: 'noopener' }, 'האפליקציה')),
@@ -84,7 +94,7 @@ export function staffCard({ st, token, products, h, fold, render, note }) {
     st.made ? h('p', { class: 'msg ok' }, `נוצר קישור ל${st.made.name}. `,
       h('button', { class: 'link', onclick: () => copy(st.made.key, st.made.name) }, 'העתק'),
       h('a', { class: 'link', href: whatsapp(st.made.key, st.made.name), target: '_blank', rel: 'noopener' }, 'שלח בוואטסאפ')) : null,
-    token ? h('div', { class: 'staff-add' }, name, h('label', {}, boss, 'מנהל'), h('button', { class: 'primary', onclick: hire }, 'הוסף עובד')) : null,
+    token ? h('div', { class: 'staff-add' }, name, role, h('button', { class: 'primary', onclick: hire }, 'הוסף עובד')) : null,
     h('p', { class: 'muted small' }, `רשימת המוצרים לדיווח חוסרים: ${products.length} מוצרים מהחשבוניות, בשמות שנתת להם ובלי מה שסימנת "לא מוצר". היא נשלחת לבד כשמשהו משתנה. `,
       token ? h('button', { class: 'link small', onclick: () => syncProducts(token, products, true).then((n) => note(`נשלחו ${n} מוצרים לאפליקציית העובדים.`, 'ok'), (e) => note(e.message)) }, 'שלח עכשיו') : null));
 }
