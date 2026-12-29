@@ -103,15 +103,15 @@ class WaBackupTest {
         val bin = chat("972501234567@s.whatsapp.net",
             info("972501234567@s.whatsapp.net", false, 1_797_400_000, null, pdf, "Media/WhatsApp Documents/חשבונית 12.pdf"),
             info("972501234567@s.whatsapp.net", true, 1_797_400_100, null, null, null),
-        ) + chat("972524515463-1521397439@g.us",
-            info("972524515463-1521397439@g.us", false, 1_797_400_200, "123456789@lid", photo, "Media/WhatsApp Images/IMG-1.jpg"),
+        ) + chat("972520000000-1521397439@g.us",
+            info("972520000000-1521397439@g.us", false, 1_797_400_200, "123456789@lid", photo, "Media/WhatsApp Images/IMG-1.jpg"),
         )
         val m = WaBackup.incrementMessages(bin)
         assertEquals(3, m.size)
         assertEquals(WaBackup.IncMessage("972501234567@s.whatsapp.net", false, 1_797_400_000_000, null, "Media/WhatsApp Documents/חשבונית 12.pdf", "application/pdf", "חשבונית 12.pdf"), m[0])
         assertEquals(true, m[1].fromMe)
         assertNull(m[1].mime)
-        assertEquals(WaBackup.IncMessage("972524515463-1521397439@g.us", false, 1_797_400_200_000, "123456789@lid", "Media/WhatsApp Images/IMG-1.jpg", "image/jpeg", null), m[2])
+        assertEquals(WaBackup.IncMessage("972520000000-1521397439@g.us", false, 1_797_400_200_000, "123456789@lid", "Media/WhatsApp Images/IMG-1.jpg", "image/jpeg", null), m[2])
     }
 
     @Test
