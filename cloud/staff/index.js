@@ -12,6 +12,7 @@ import functions from '@google-cloud/functions-framework';
 import { Firestore, FieldValue } from '@google-cloud/firestore';
 import { randomBytes } from 'node:crypto';
 import { text } from './common.js';
+import { errorOut, isId, publicId } from './ids.js';
 import { shiftOps, SHIFT_OPS } from './shifts.js';
 import { requestOps, REQUEST_OPS } from './requests.js';
 import { taskOps, TASK_OPS } from './tasks.js';
@@ -68,7 +69,7 @@ async function who(auth, key) {
 /** Records by id in one collection, each change in a transaction. */
 const collection = (name) => ({
   async all() { return (await db.collection(name).get()).docs.map((d) => d.data()); },
-  async get(id) { const d = await db.doc(`${name}/${id}`).get(); return d.exists ? d.data() : null; },
+  async get(id) { if (!isId(id)) return null; const d = await db.doc(`${name}/${id}`).get(); return d.exists ? d.data() : null; },
   async update(id, change) {
     const ref = db.doc(`${name}/${id}`);
     return db.runTransaction(async (t) => {
@@ -89,9 +90,9 @@ const weeks = collection('shifts');
 const CATALOG = db.doc('stock/catalog');
 
 const ops = {
-  ...shiftOps({ get: weeks.get, update: (week, change) => weeks.update(week, change), people }),
+  ...shiftOps({ get: weeks.get, update: (week, change) => weeks.update(week, change), people }, undefined, publicId),
   ...requestOps(collection('requests')),
-  ...taskOps({ ...collection('tasks'), people }),
+  ...taskOps({ ...collection('tasks'), people }, undefined, publicId),
   ...stockOps({ async get() { const d = await CATALOG.get(); return d.exists ? d.data() : null; }, async set(rec) { await CATALOG.set(rec); } },
     collection('shortages')),
 
@@ -154,6 +155,6 @@ functions.http('staff', async (req, res) => {
     res.json(await op(me, body));
   } catch (e) {
     console.error(e);
-    res.status(400).json({ error: String(e.message ?? e) });
+    res.status(400).json({ error: errorOut(e) });
   }
 });

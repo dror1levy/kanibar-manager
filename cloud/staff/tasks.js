@@ -8,7 +8,7 @@
 // "YYYY-MM-DD"|null, done: {by, byKey, at}|null, removed: {by, byKey, at}|null, by, byKey, at, changedAt}.
 // Pure rules over a small store (Firestore in index.js, memory in a local test).
 
-import { israel } from './common.js';
+import { israel, meant, shownAs } from './common.js';
 
 export const SLOTS = ['morning', 'evening'];
 const SLOT_TEXT = { morning: 'בוקר', evening: 'ערב' };
@@ -31,12 +31,12 @@ export function forText(f) {
 }
 
 /** A task as the page shows it, on [today] (Israel's date). */
-export function view(r, me, today) {
+export function view(r, me, today, idOf = (k) => k) {
   const mine = keyOf(me);
   const f = r.for ?? { kind: 'all' };
   return {
     id: r.id, what: r.what, note: r.note ?? '',
-    for: f, forText: forText(f), forMe: f.kind === 'person' && f.key === mine,
+    for: f.key ? { ...f, key: shownAs(me, idOf)(f.key) } : f, forText: forText(f), forMe: f.kind === 'person' && f.key === mine,
     due: r.due ?? null, late: !r.done && !!r.due && r.due < today, today: !r.done && r.due === today,
     done: r.done ? person(r.done, mine) : null,
     created: person(r, mine),
@@ -49,9 +49,9 @@ const openSort = (a, b) => b.late - a.late || (a.due ?? '9999').localeCompare(b.
 
 /**
  * The ops, over [store]: {all() → records, get(id) → record|null, update(id, change(record)) (in one
- * transaction; a new one when there is none), people() → [{key, name}] (who a task may be for)}.
+ * transaction; a new one when there is none), people() → [{key, name}] (who a task may be for)}. [idOf](key): the id a person is shown by.
  */
-export function taskOps(store, clock = () => israel()) {
+export function taskOps(store, clock = () => israel(), idOf = (k) => k) {
   const known = async (id) => {
     const r = await store.get(text(id, 40));
     if (!r || r.removed) throw new Error('unknown task');
@@ -60,10 +60,10 @@ export function taskOps(store, clock = () => israel()) {
   const list = async (me) => {
     const today = clock().date, now = Date.now();
     const all = (await store.all()).filter((r) => r.what && !r.removed);
-    const open = all.filter((r) => !r.done).map((r) => view(r, me, today)).sort(openSort);
+    const open = all.filter((r) => !r.done).map((r) => view(r, me, today, idOf)).sort(openSort);
     // Done today (by Israel's date), the last first.
     const done = all.filter((r) => r.done && now - r.done.at < KEEP_DONE && israel(r.done.at).date === today)
-      .map((r) => view(r, me, today)).sort((a, b) => b.done.at - a.done.at);
+      .map((r) => view(r, me, today, idOf)).sort((a, b) => b.done.at - a.done.at);
     return { open, done, today };
   };
   const forOf = async (f) => {
@@ -73,7 +73,7 @@ export function taskOps(store, clock = () => israel()) {
       return { kind: 'shift', slot: f.slot };
     }
     if (f.kind === 'person') {
-      const p = (await store.people()).find((x) => x.key === f.key);
+      const p = meant(await store.people(), f.key, idOf);
       if (!p) throw new Error('unknown person');
       return { kind: 'person', key: p.key, name: p.name };
     }
@@ -85,7 +85,7 @@ export function taskOps(store, clock = () => israel()) {
     /** The open tasks and those done today ({open, done, today}), and who a task may be for. */
     async tasks(me) {
       const [l, people] = await Promise.all([list(me), store.people()]);
-      return { ...l, people: people.map((p) => ({ key: p.key, name: p.name, me: p.key === keyOf(me) })) };
+      return { ...l, people: people.map((p) => ({ key: shownAs(me, idOf)(p.key), name: p.name, me: p.key === keyOf(me) })) };
     },
 
     /** A new task ({what, note, for, due}), or one changed ({id, ...}: who wrote it, or the owner). */

@@ -9,7 +9,7 @@
 // name, role, from, to, note}]}}, log: [{text, by, byKey, at}], by, byKey, at}. A shift with no one is not kept.
 // Pure rules over a small store (Firestore in index.js, memory in the tests).
 
-import { israel, text, isDate, keyOf } from './common.js';
+import { israel, text, isDate, keyOf, meant, shownAs } from './common.js';
 
 export const SLOTS = ['morning', 'evening'];
 export const SLOT_TEXT = { morning: 'בוקר', evening: 'ערב' };
@@ -60,15 +60,15 @@ const tidy = (rec) => { for (const [k, c] of Object.entries(rec.cells ?? {})) if
 const roleOrder = (a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || (a.from || '').localeCompare(b.from || '') || a.name.localeCompare(b.name, 'he');
 
 /** The week as everyone sees it. */
-function view(rec, week, people, me, today) {
-  const mine = keyOf(me);
+function view(rec, week, people, me, today, idOf) {
+  const mine = keyOf(me), id = shownAs(me, idOf);
   const cells = rec?.cells ?? {};
   const days = DAY_TEXT.map((name, i) => {
     const date = addDays(week, i);
     return {
       date, name, today: date === today,
       slots: Object.fromEntries(SLOTS.map((slot) => [slot, {
-        staff: staffOf(cells[cellKey(i, slot)]).map((p) => ({ key: p.key, name: p.name, role: p.role, roleText: ROLE_TEXT[p.role] ?? '',
+        staff: staffOf(cells[cellKey(i, slot)]).map((p) => ({ key: id(p.key), name: p.name, role: p.role, roleText: ROLE_TEXT[p.role] ?? '',
           from: p.from ?? '', to: p.to ?? '', note: p.note ?? '', mine: p.key === mine })).sort(roleOrder),
         usual: USUAL[slot],
       }])),
@@ -80,21 +80,21 @@ function view(rec, week, people, me, today) {
     days, empty: !filled(cells), roles: ROLES.map((r) => ({ key: r, text: ROLE_TEXT[r] })),
     changed: rec?.at ? who(rec) : null,
     log: [...(rec?.log ?? [])].reverse().slice(0, 30).map((x) => ({ text: x.text, ...who(x) })),
-    people: people.map((p) => ({ key: p.key, name: p.name, me: p.key === mine })),
-    me: { name: me.name, owner: !!me.owner, key: mine },
+    people: people.map((p) => ({ key: id(p.key), name: p.name, me: p.key === mine })),
+    me: { name: me.name, owner: !!me.owner, key: id(mine) },
   };
 }
 
 /**
  * The ops, over [store]: {get(week) → record|null, update(week, change(record)) (in one transaction; the record is
- * saved after change; a new one when there is none), people() → [{key, name}] (who may be put in a shift)}.
+ * saved after change; a new one when there is none), people() → [{key, name}] (who may be put in a shift)}. [idOf](key): the id a person is shown by.
  */
-export function shiftOps(store, clock = () => israel()) {
+export function shiftOps(store, clock = () => israel(), idOf = (k) => k) {
   const people = async () => (await store.people()).filter((p) => p?.key && p?.name);
   const fresh = async (me, week) => {
     const today = clock().date;
     const [rec, ps] = await Promise.all([store.get(week), people()]);
-    return { shifts: view(rec, week, ps, me, today), news: await news(me, today) };
+    return { shifts: view(rec, week, ps, me, today, idOf), news: await news(me, today) };
   };
   /** The last change someone else made to this week or the next one: {at, week} or null (the red dot). */
   const news = async (me, today) => {
@@ -123,7 +123,7 @@ export function shiftOps(store, clock = () => israel()) {
   };
   const roleOf = (v) => { if (!ROLES.includes(v)) throw new Error('bad role'); return v; };
   const findPerson = (ps, key, here) => {
-    const p = here.find((x) => x.key === key) ?? ps.find((x) => x.key === key);
+    const p = meant(here, key, idOf) ?? meant(ps, key, idOf);
     if (!p) throw new Error('unknown person');
     return p;
   };
@@ -143,15 +143,15 @@ export function shiftOps(store, clock = () => israel()) {
       const week = weekAsked(b.week, clock().date);
       const day = dayOf(b.day);
       if (!SLOTS.includes(b.slot)) throw new Error('bad shift');
-      const key = text(b.person ?? '', 100);
-      if (!key) throw new Error('unknown person');
+      const asked = text(b.person ?? '', 100);
+      if (!asked) throw new Error('unknown person');
       const ps = await people();
       const where = `${SLOT_TEXT[b.slot]} ${DAY_TEXT[day]}`;
       await changed(me, week, (rec) => {
         const k = cellKey(day, b.slot);
         const list = staffOf(rec.cells[k]);
+        const p = findPerson(ps, asked, list), key = p.key;
         const was = list.find((x) => x.key === key);
-        const p = findPerson(ps, key, list);
         const role = b.role == null && was ? was.role : roleOf(b.role);
         const x = {
           key, name: p.name, role,
@@ -177,13 +177,13 @@ export function shiftOps(store, clock = () => israel()) {
       const week = weekAsked(b.week, clock().date);
       const day = dayOf(b.day);
       if (!SLOTS.includes(b.slot)) throw new Error('bad shift');
-      const key = text(b.person ?? '', 100);
+      const asked = text(b.person ?? '', 100);
       await changed(me, week, (rec) => {
         const k = cellKey(day, b.slot);
         const list = staffOf(rec.cells[k]);
-        const was = list.find((x) => x.key === key);
+        const was = meant(list, asked, idOf);
         if (!was) throw new Error('no change');
-        rec.cells[k] = { staff: list.filter((x) => x.key !== key) };
+        rec.cells[k] = { staff: list.filter((x) => x.key !== was.key) };
         return `${SLOT_TEXT[b.slot]} ${DAY_TEXT[day]}: הסרה: ${was.name}`;
       }).catch((e) => { if (e.message !== 'no change') throw e; });
       return fresh(me, week);
@@ -197,8 +197,8 @@ export function shiftOps(store, clock = () => israel()) {
     async shiftDouble(me, b) {
       const week = weekAsked(b.week, clock().date);
       const day = dayOf(b.day);
-      const key = text(b.person ?? '', 100);
-      if (!key) throw new Error('unknown person');
+      const asked = text(b.person ?? '', 100);
+      if (!asked) throw new Error('unknown person');
       const ps = await people();
       await changed(me, week, (rec) => {
         let name = '';
@@ -206,9 +206,9 @@ export function shiftOps(store, clock = () => israel()) {
         for (const slot of SLOTS) {
           const k = cellKey(day, slot);
           const list = staffOf(rec.cells[k]);
-          const was = list.find((x) => x.key === key);
-          if (b.off) { if (was) { name = was.name; rec.cells[k] = { staff: list.filter((x) => x.key !== key) }; } continue; }
-          const p = findPerson(ps, key, list);
+          const was = meant(list, asked, idOf);
+          if (b.off) { if (was) { name = was.name; rec.cells[k] = { staff: list.filter((x) => x.key !== was.key) }; } continue; }
+          const p = findPerson(ps, asked, list), key = p.key;
           name = p.name;
           const x = was ? { ...was, role } : { key, name: p.name, role, ...USUAL[slot], note: '' };
           rec.cells[k] = { staff: [...list.filter((y) => y.key !== key), x] };

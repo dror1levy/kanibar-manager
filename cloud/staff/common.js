@@ -18,6 +18,13 @@ export const keyOf = (me) => me.key ?? 'owner';
 export const stamp = (me) => ({ by: me.name, byKey: keyOf(me), at: Date.now() });
 /** The owner, or an employee the owner made a manager: they decide on requests and close shortages. */
 export const isBoss = (me) => !!me.owner || me.role === 'manager';
+/**
+ * How a person is named to [me]: the owner's calls get the key itself (the admin app needs it), everyone else the id
+ * [idOf] makes of it, because a key is a sign-in.
+ */
+export const shownAs = (me, idOf) => (me.owner ? (k) => k : idOf);
+/** The one of [list] that [asked] means, by the id the page was given or by the key. */
+export const meant = (list, asked, idOf) => list.find((x) => x.key === asked || idOf(x.key) === asked);
 export const person = (x, mine) => ({ name: x.by, at: x.at, mine: x.byKey === mine });
 
 /** A store of records by id, in memory: for the tests and for trying the page locally. */
