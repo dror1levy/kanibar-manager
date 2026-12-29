@@ -8,6 +8,7 @@
 if (location.hostname.endsWith('github.io') && location.pathname.startsWith('/kanibar-manager/')) {
   location.replace('https://dror1levy.github.io/kanibar-staff/' + location.hash);
 }
+import { CATEGORIES } from './products.js?v=1';
 const API = 'https://me-west1-kanibar-invoices.cloudfunctions.net/staff'; // = CONFIG.staff in ../config.js
 const app = document.getElementById('app');
 
@@ -24,6 +25,8 @@ const s = {
   tab: 'home',
   me: null,
   stock: null, stockError: null, query: '', heard: null,
+  /** The category open in the stock tab, by name. */
+  cat: null,
   shifts: null, shiftWeek: null, shiftNews: null,
   reqs: null, reqId: null, req: null, reqNews: null,
   tasks: null, tasksDoneOpen: false,
@@ -171,6 +174,11 @@ const BURGER = '<svg viewBox="0 0 112 96" aria-hidden="true"><path d="M10 44a46 
 const FINAL = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
 const norm = (t) => String(t ?? '').toLowerCase().replace(/[֑-ׇ]/g, '').replace(/[ךםןףץ]/g, (c) => FINAL[c])
   .replace(/["'׳״`.,()\-_/+]/g, ' ').replace(/\s+/g, ' ').trim();
+/** The products to order, by the owner's categories (products.js). One the server knows by the same name is reported by
+ *  its id there (`pid`), with the words learned for it; any other is reported by its name. */
+const plain = (t) => String(t ?? '').toLowerCase().replace(/[ךםןףץ]/g, (c) => FINAL[c]).replace(/["'׳״`.,()\-]/g, '').replace(/\s+/g, ' ').trim(); // = plain in cloud/staff/stock.js
+const PRODUCTS = CATEGORIES.flatMap(([cat, list]) => list.map(([id, name]) => ({ id, name, cat })));
+const onServer = (p) => s.stock?.products.find((x) => x.id === 'p:' + plain(p.name).slice(0, 80));
 /** Whether a and b differ by at most one letter (added, removed or replaced). */
 function lev1(a, b) {
   if (Math.abs(a.length - b.length) > 1) return false;
@@ -186,18 +194,19 @@ const hayCache = new Map();
 function hay(p) {
   let v = hayCache.get(p);
   if (!v) {
-    const all = norm([p.name, ...(p.learned ?? []), p.sup].join(' '));
+    const all = norm([p.name, ...(onServer(p)?.learned ?? [])].join(' '));
     v = { all, words: [...new Set(all.split(' '))] };
     hayCache.set(p, v);
   }
   return v;
 }
-/** Products matching every word, in a name or words learned for it; a word of 4+ letters may have one typo. */
+/** Products matching every word, in a name or words learned for it. A word of 4+ letters may have one typo, when nothing
+ *  matches as written. After them, the products of a category whose name has the words. */
 function search(query) {
   const words = norm(query).split(' ').filter(Boolean);
   if (!words.length || !s.stock) return [];
   const out = [];
-  for (const p of s.stock.products) {
+  for (const p of PRODUCTS) {
     const hv = hay(p);
     let score = 0, fuzzy = false;
     for (const w of words) {
@@ -207,7 +216,9 @@ function search(query) {
     }
     if (score > 0) out.push({ p, score, fuzzy });
   }
-  return out.sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name, 'he')).slice(0, 40);
+  const exact = out.filter((x) => !x.fuzzy), found = exact.length ? exact : out;
+  const ofCat = PRODUCTS.filter((p) => words.every((w) => w.length > 1 && norm(p.cat).includes(w)) && !found.some((x) => x.p === p)).map((p) => ({ p, score: 1, fuzzy: false }));
+  return [...found.sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name, 'he')), ...ofCat].slice(0, 40);
 }
 
 // Voice search: the phone's speech recognition, in Hebrew. Of the few things it may have heard, the one that finds
@@ -246,7 +257,14 @@ function searchBox(id, onInput, lift = false) {
 }
 
 // --- the stock tab: shortages ----------------------------------------------------------------------------------
-const openShortage = (pid) => s.stock?.shortages.find((x) => x.pid === pid && (x.status === 'open' || x.status === 'ordered'));
+const openShortage = (p) => s.stock?.shortages.find((x) => plain(x.name) === plain(p.name) && (x.status === 'open' || x.status === 'ordered'));
+/** A product to press, with its open report if there is one; [learn]: the words that found it, when they are not its name. */
+function productRow(p, sub = null, learn = null) {
+  const open = openShortage(p);
+  return h('button', { class: 'item', onclick: () => { s.sheet = { kind: 'product', id: p.id, level: open?.level === 'out' ? 'out' : 'low', learn }; render(); } },
+    h('div', { class: 't' }, h('span', { class: 'name' }, p.name), sub ? h('span', { class: 'meta' }, sub) : null),
+    open ? h('span', { class: 'pill ' + (open.status === 'open' ? open.level : open.status) }, open.status === 'open' ? open.levelText : open.statusText) : null);
+}
 function shortageRow(x) {
   const boss = s.me?.boss;
   const acts = [];
@@ -270,25 +288,27 @@ function renderStock() {
   function drawResults() {
     hayCache.clear();
     const q = s.query.trim();
+    if (!q && s.cat) {
+      const list = PRODUCTS.filter((p) => p.cat === s.cat);
+      main.replaceChildren(h('button', { class: 'back', onclick: () => { s.cat = null; render(); } }, '→ כל הקטגוריות'),
+        h('div', { class: 'card' }, h('h2', {}, `${s.cat} (${list.length})`), h('div', { class: 'list' }, list.map((p) => productRow(p)))));
+      return;
+    }
     if (!q) {
       const live = s.stock.shortages.filter((x) => x.status === 'open' || x.status === 'ordered');
       const past = s.stock.shortages.filter((x) => !(x.status === 'open' || x.status === 'ordered'));
       main.replaceChildren(...[
+        h('div', { class: 'card' }, h('h2', {}, 'מוצרים לפי קטגוריה'),
+          h('div', { class: 'cats' }, CATEGORIES.map(([cat, list]) => h('button', { onclick: () => { s.cat = cat; render(); scrollTo(0, 0); } }, h('b', {}, cat), h('small', {}, list.length === 1 ? 'מוצר אחד' : `${list.length} מוצרים`))))),
         h('div', { class: 'card' }, h('h2', {}, live.length ? `חוסרים פתוחים (${live.length})` : 'אין חוסרים פתוחים'),
-          live.length ? h('div', { class: 'list' }, live.map(shortageRow)) : h('p', { class: 'muted' }, 'משהו נגמר או לקראת סיום? חפשו אותו למעלה, בכתיבה או במיקרופון.')),
-        past.length ? h('div', { class: 'card' }, h('h2', {}, 'טופלו לאחרונה'), h('div', { class: 'list' }, past.map(shortageRow))) : null,
-        s.stock.products.length ? null : h('p', { class: 'muted' }, 'רשימת המוצרים עוד לא נשלחה מאפליקציית הניהול. אפשר לדווח בשם חופשי.')].filter(Boolean));
+          live.length ? h('div', { class: 'list' }, live.map(shortageRow)) : h('p', { class: 'muted' }, 'משהו נגמר או לקראת סיום? בחרו אותו מהקטגוריות, או חפשו למעלה בכתיבה או במיקרופון.')),
+        past.length ? h('div', { class: 'card' }, h('h2', {}, 'טופלו לאחרונה'), h('div', { class: 'list' }, past.map(shortageRow))) : null].filter(Boolean));
       return;
     }
     const found = search(q);
     main.replaceChildren(h('div', { class: 'card' },
       s.heard ? h('div', { class: 'heard' }, `שמעתי: „${s.heard}”`) : null,
-      found.length ? h('div', { class: 'list' }, found.map(({ p, fuzzy }) => {
-        const open = openShortage(p.id);
-        return h('button', { class: 'item', onclick: () => { s.sheet = { kind: 'product', pid: p.id, level: open?.level === 'out' ? 'out' : 'low', learn: fuzzy || !!s.heard ? q : null }; render(); } },
-          h('div', { class: 't' }, h('span', { class: 'name' }, p.name), p.sup ? h('span', { class: 'meta' }, p.sup) : null),
-          open ? h('span', { class: 'pill ' + (open.status === 'open' ? open.level : open.status) }, open.status === 'open' ? open.levelText : open.statusText) : null);
-      })) : h('p', { class: 'muted' }, 'לא נמצא ברשימה.'),
+      found.length ? h('div', { class: 'list' }, found.map(({ p, fuzzy }) => productRow(p, p.cat, fuzzy || s.heard ? q : null))) : h('p', { class: 'muted' }, 'לא נמצא ברשימה.'),
       h('button', { class: 'ghost', onclick: () => { s.sheet = { kind: 'free', text: q, level: 'low' }; render(); } }, `לא ברשימה? דווח על „${q}”`)));
   }
   drawResults();
@@ -296,17 +316,18 @@ function renderStock() {
 }
 function productSheet() {
   const sh = s.sheet;
-  const p = sh.kind === 'product' ? s.stock?.products.find((x) => x.id === sh.pid) : null;
-  const open = p ? openShortage(p.id) : null;
+  const p = sh.kind === 'product' ? PRODUCTS.find((x) => x.id === sh.id) : null;
+  const known = p ? onServer(p) : null;
+  const open = p ? openShortage(p) : null;
   const name = p?.name ?? sh.text;
   const note = h('textarea', { placeholder: 'למשל: נשארו 2 שקיות', value: sh.note ?? '', oninput: (e) => { sh.note = e.target.value; } });
   const free = sh.kind === 'free' ? h('input', { value: sh.text, oninput: (e) => { sh.text = e.target.value; } }) : null;
   const level = (l, t) => h('button', { class: `level ${l}` + (sh.level === l ? ' on' : ''), onclick: () => { sh.level = l; render(); } }, t);
   const send = async (btn) => {
     const body = { level: sh.level, note: sh.note ?? '' };
-    if (p) body.pid = p.id; else body.text = sh.text;
+    if (known) body.pid = known.id; else body.text = p?.name ?? sh.text;
     await act(btn, 'shortage', body, (r) => {
-      if (p && sh.learn && !norm(p.name).includes(norm(sh.learn))) call('productAlias', { pid: p.id, text: sh.learn }).catch(() => {});
+      if (known && sh.learn && !norm(p.name).includes(norm(sh.learn))) call('productAlias', { pid: known.id, text: sh.learn }).catch(() => {});
       s.stock.shortages = r.shortages; s.sheet = null; s.query = ''; s.heard = null;
       toast(r.merged ? 'עודכן הדיווח הקיים' : 'הדיווח נשלח, תודה!');
       render();
@@ -314,7 +335,7 @@ function productSheet() {
   };
   return [
     h('h3', {}, sh.kind === 'free' ? 'דיווח על מוצר שלא ברשימה' : name),
-    p?.sup ? h('div', { class: 'sub' }, p.sup) : null,
+    p ? h('div', { class: 'sub' }, p.cat) : null,
     open ? h('div', { class: 'sub' }, `כבר דווח: ${open.status === 'open' ? open.levelText : open.statusText} (${open.created.name}, ${when(open.created.at)}). דיווח נוסף יעדכן אותו.`) : null,
     free ? h('label', { class: 'field' }, 'מה חסר', free) : null,
     h('div', { class: 'levels' }, level('low', 'לקראת סיום'), level('out', 'נגמר')),
@@ -779,7 +800,7 @@ function homeTodo() {
 }
 function renderHome() {
   const toStock = (text) => {
-    s.query = text; s.heard = null; s.tab = 'stock';
+    s.query = text; s.heard = null; s.cat = null; s.tab = 'stock';
     render(); scrollTo(0, 0);
     const q = document.getElementById('q');
     if (q) { q.focus(); q.setSelectionRange(text.length, text.length); }
@@ -823,7 +844,7 @@ const TAB_TITLES = { home: 'בית', shifts: 'סידור משמרות', stock: '
 function goTab(t) {
   s.tab = t; s.sheet = null; s.reqId = null; s.req = null;
   if (t === 'home') { loadStock(false); loadShifts(false); loadReqs(false); loadTasks(false); }
-  if (t === 'stock') { s.query = ''; s.heard = null; loadStock(); }
+  if (t === 'stock') { s.query = ''; s.cat = null; s.heard = null; loadStock(); }
   if (t === 'tools' || t === 'ideas') { seeNow('reqs-seen'); loadReqs(); }
   if (t === 'shifts') { if (shiftsNew() && s.shiftNews.week !== s.shifts?.week) { s.shiftWeek = s.shiftNews.week; s.shifts = null; } seeNow('shifts-seen'); loadShifts(); }
   render();
@@ -851,11 +872,12 @@ function header() {
 
 // The back button: each level (a tab, an open request, a sheet) is its own history entry, so the phone's back
 // button walks back one level at a time (as in the shop's app).
-function depth() { return (s.tab === 'home' ? 0 : 1) + (s.reqId ? 1 : 0) + (s.tab === 'stock' && s.query.trim() ? 1 : 0) + (s.sheet ? 1 : 0); }
+function depth() { return (s.tab === 'home' ? 0 : 1) + (s.reqId ? 1 : 0) + (s.tab === 'stock' && s.query.trim() ? 1 : 0) + (s.tab === 'stock' && s.cat ? 1 : 0) + (s.sheet ? 1 : 0); }
 function backStep() {
   if (s.sheet) { s.sheet = null; return; }
   if (s.reqId) { s.reqId = null; s.req = null; return; }
   if (s.tab === 'stock' && s.query.trim()) { s.query = ''; s.heard = null; return; }
+  if (s.tab === 'stock' && s.cat) { s.cat = null; return; }
   if (s.tab !== 'home') goTab('home');
 }
 let leaving = false;
