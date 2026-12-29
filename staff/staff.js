@@ -87,6 +87,7 @@ const ERRORS = {
   'unknown request': 'הבקשה לא נמצאה. רענן את הדף.', 'bad status': 'המצב לא תקין.', closed: 'הבקשה כבר סגורה.',
   'unknown task': 'המשימה כבר לא קיימת. רענן את הדף.', 'unknown person': 'העובד הזה כבר לא ברשימה. רענן את הדף.', 'bad date': 'התאריך לא תקין.',
   'bad week': 'השבוע לא תקין.', 'bad shift': 'המשמרת לא תקינה.', 'bad role': 'צריך לבחור תפקיד.', 'bad time': 'השעה לא תקינה.',
+  'shift changed': 'הסידור השתנה בינתיים. סגרו, בדקו מה כתוב עכשיו ונסו שוב.',
   'bad hours': 'שעת הסיום צריכה להיות אחרי שעת ההתחלה.', 'nothing to copy': 'בשבוע הקודם אין סידור להעתיק.',
   'no product': 'צריך לבחור מוצר או לכתוב שם.', 'unknown product': 'המוצר כבר לא ברשימה. רענן את הדף.', 'unknown shortage': 'הדיווח כבר לא קיים. רענן את הדף.',
   'already ordered': 'כבר הוזמן, אי אפשר לבטל.',
@@ -134,7 +135,6 @@ function when(ms) {
   const d = new Date(ms);
   return `${d.getDate()}.${d.getMonth() + 1} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
-const hoursText = (from, to) => (from && to ? `${from}–${to}` : from ? `מ-${from}` : to ? `עד ${to}` : '');
 function toast(text) {
   document.querySelector('.toast')?.remove();
   const t = h('div', { class: 'toast', role: 'status' }, text);
@@ -396,61 +396,322 @@ function reqSheet() {
 }
 
 // --- shifts ----------------------------------------------------------------------------------------------------
+// As the shop's (owner, 2026-12-29): a table of the week, a row a day, morning and evening side by side, a box for
+// each place. Here a shift has a place for a cook and one for a waiter, and more people when needed.
 const SLOTS = [['morning', 'בוקר'], ['evening', 'ערב']];
-function placedRow(w, day, slot, p) {
-  return h('button', { class: 'placed' + (p.mine ? ' mine' : ''), onclick: () => { s.sheet = { kind: 'shift', week: w.week, day, slot, person: p.key, edit: true, role: p.role, from: p.from, to: p.to, note: p.note, name: p.name }; render(); } },
-    h('span', { class: 'role ' + p.role }, p.roleText),
-    h('b', {}, p.name, p.note ? h('span', { class: 'note' }, p.note) : null),
-    h('span', { class: 'hrs' }, hoursText(p.from, p.to)));
+const slotName = (slot) => SLOTS.find(([x]) => x === slot)[1];
+const roleName = (role) => s.shifts?.roles?.find((r) => r.key === role)?.text ?? '';
+const ltrText = (t) => `\u2066${t}\u2069`;
+const shiftHours = (from, to) => (from && to ? ltrText(`${from}–${to}`) : from ? `מ-${ltrText(from)}` : to ? `עד ${ltrText(to)}` : '');
+/** An hour to compare by: 00:30 comes after 23:00, as the evening may end after midnight. */
+const lateOf = (t) => (t < '06:00' ? '1' : '0') + t;
+/**
+ * A day's rows of places: {role, main, morning, evening, double}. First the places every shift has (a cook, a waiter),
+ * empty or not, then those added. The same person in one role morning and evening is one box over both.
+ */
+function dayRows(d, roles) {
+  const main = [], more = [];
+  for (const { key: role, main: always } of roles) {
+    const m = d.slots.morning.staff.filter((p) => p.role === role), e = d.slots.evening.staff.filter((p) => p.role === role);
+    // (With a break between the two, each keeps its own box, so its hours show.)
+    const both = m.filter((p) => e.some((x) => x.key === p.key && x.from === p.to));
+    const rows = both.map((p) => ({ role, double: true, morning: p, evening: e.find((x) => x.key === p.key) }));
+    const ms = m.filter((p) => !both.includes(p)), es = e.filter((p) => !both.some((x) => x.key === p.key));
+    for (let i = 0; i < Math.max(ms.length, es.length); i++) rows.push({ role, morning: ms[i], evening: es[i] });
+    if (always) main.push({ role, ...rows.shift(), main: true });
+    more.push(...rows);
+  }
+  return [...main, ...more];
+}
+/** A morning starting later than usual, an evening ending earlier: only hours set on purpose differ from those. */
+function shiftTags(d, slot, row) {
+  const tags = [], u = (x) => d.slots[x].usual[row.role], m = row.morning, e = row.evening;
+  if (m?.from && (row.double || slot === 'morning') && lateOf(m.from) > lateOf(u('morning').from)) tags.push('התחלה מאוחרת');
+  if (e?.to && (row.double || slot === 'evening') && lateOf(e.to) < lateOf(u('evening').to)) tags.push('סיום מוקדם');
+  return tags;
+}
+const NOTE_ICON = '<svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/></svg>';
+function shiftCell(d, day, slot, row) {
+  const p = row[slot];
+  // Nothing to put here: an added place only the other shift has.
+  if (!p && !row.main) return h('div', {});
+  const hrs = p ? shiftHours(p.from, row.double ? row.evening.to : p.to) : '';
+  const note = p ? [...new Set([p.note, row.double ? row.evening.note : ''])].filter(Boolean).join(' · ') : '';
+  return h('button', { class: 'cell' + (d.today ? ' today' : '') + (row.double ? ' double' : '') + (p ? '' : ' empty'),
+    'aria-label': `${roleName(row.role)}, ${row.double ? 'בוקר וערב' : slotName(slot)} ${d.name}${p ? `: ${p.name}` : ''}`,
+    onclick: () => { s.sheet = { kind: 'shift', day, slot, role: row.role, main: !!row.main, double: !!row.double, person: p?.key ?? '' }; render(); } },
+  h('span', { class: 'role ' + row.role }, roleName(row.role)),
+  p ? h('span', { class: 'who' + (p.mine ? ' me' : '') }, p.name) : null,
+  shiftTags(d, slot, row).map((t) => h('span', { class: 'tag' }, h('span', {}, t))),
+  hrs || note ? h('span', { class: 'nt' }, hrs ? h('span', {}, hrs) : null, note ? h('span', { class: 'note-ic', title: note, 'aria-label': note, html: NOTE_ICON }) : null) : null);
+}
+async function shiftCall(op, body) {
+  if (s.busy) return false;
+  s.busy = true;
+  try { const r = await call(op, { week: s.shifts.week, ...body }); s.shifts = r.shifts; s.shiftNews = r.news; return true; }
+  catch (e) { toast(e.message); return false; }
+  finally { s.busy = false; }
 }
 function renderShifts() {
   const w = s.shifts;
   if (!w) return [h('p', { class: 'muted' }, 'טוען…')];
-  if (w.error) return [h('div', { class: 'error' }, w.error)];
   const go = (week) => { s.shiftWeek = week; s.shifts = null; render(); loadShifts(); };
-  const out = [
+  if (w.error) return [h('div', { class: 'error' }, w.error), h('button', { class: 'ghost', onclick: () => go(null) }, 'לשבוע הזה')];
+  const away = Math.round((Date.parse(w.week) - Date.parse(w.now)) / (7 * 864e5));
+  const rel = away === 0 ? 'השבוע' : away === 1 ? 'שבוע הבא' : away === -1 ? 'שבוע שעבר' : away > 0 ? 'שבוע עתידי' : 'שבוע קודם';
+  const day = (d, i) => {
+    const rows = dayRows(d, w.roles);
+    return h('div', { class: 'grid' + (d.today ? ' is-today' : '') },
+      h('div', { class: 'day' + (d.today ? ' today' : ''), style: `grid-row: span ${rows.length + 1}` }, d.name, h('span', {}, ddmm(d.date))),
+      rows.map((row) => (row.double ? shiftCell(d, i, 'morning', row) : SLOTS.map(([slot]) => shiftCell(d, i, slot, row)))),
+      SLOTS.map(([slot, name]) => h('button', { class: 'more', 'aria-label': `עוד עובד ב${name} ${d.name}`,
+        onclick: () => { s.sheet = { kind: 'shift', day: i, slot, role: 'service', main: false, double: false, person: '' }; render(); } }, '+ עוד עובד')));
+  };
+  const mine = w.days.flatMap((d) => SLOTS.filter(([slot]) => d.slots[slot].staff.some((p) => p.mine)).map(([, name]) => `${d.name} ${name}`));
+  return [
     h('div', { class: 'week-nav' },
-      h('button', { 'aria-label': 'השבוע הקודם', onclick: () => go(w.prev) }, '›'),
-      h('b', {}, w.title, w.week === w.now ? ' · השבוע' : ''),
-      h('button', { 'aria-label': 'השבוע הבא', onclick: () => go(w.next) }, '‹')),
-    w.week !== w.now ? h('button', { class: 'link', style: 'align-self:center;padding:0', onclick: () => go(w.now) }, 'חזרה לשבוע הנוכחי') : null,
-    w.empty ? h('div', { class: 'card' }, h('p', { class: 'muted', style: 'margin:0' }, 'עוד אין סידור לשבוע הזה.'),
-      h('button', { class: 'ghost', onclick: (e) => act(e.currentTarget, 'shiftCopy', { week: w.week }, (r) => { s.shifts = r.shifts; render(); toast('הסידור הועתק'); }) }, 'העתקת הסידור מהשבוע הקודם')) : null,
+      h('button', { 'aria-label': 'שבוע קודם', onclick: () => go(w.prev) }, '→'),
+      h('div', { class: 't' }, h('b', {}, w.title), h('span', {}, rel)),
+      h('button', { 'aria-label': 'שבוע הבא', onclick: () => go(w.next) }, '←')),
+    away ? h('button', { class: 'link', style: 'align-self:center;padding:0', onclick: () => go(w.now) }, 'חזרה לשבוע הזה') : null,
+    h('div', { class: 'card week' },
+      h('div', { class: 'grid heads' }, h('div', {}), SLOTS.map(([, name]) => h('div', { class: 'hd' }, name))),
+      w.days.map(day),
+      h('div', { class: 'note-line' }, w.changed ? `עודכן לאחרונה ע"י ${w.changed.mine ? 'אותך' : w.changed.name}, ${when(w.changed.at)}` : 'הסידור של השבוע הזה עוד ריק. לחצו על משמרת כדי לשבץ.')),
+    w.me.owner ? null : h('div', { class: 'note-line' }, mine.length ? `המשמרות שלך: ${mine.join(', ')}` : 'עוד לא שובצת השבוע.'),
+    h('button', { class: 'ghost', onclick: async () => {
+      if (!w.empty && !confirm(`להעתיק את הסידור מהשבוע הקודם? מה שכבר כתוב בשבוע ${w.title} יוחלף.`)) return;
+      if (await shiftCall('shiftCopy', {})) { toast('הסידור הועתק מהשבוע הקודם'); render(); }
+    } }, 'העתק מהשבוע הקודם'),
+    w.log.length ? h('div', { class: 'card' }, h('h2', {}, 'שינויים אחרונים'),
+      h('div', { class: 'log' }, w.log.slice(0, 12).map((x) => h('div', {}, h('b', {}, x.mine ? 'את/ה' : x.name), ` · ${when(x.at)}: ${x.text}`)))) : null,
   ];
-  w.days.forEach((d, i) => out.push(h('div', { class: 'card day' + (d.today ? ' today' : '') },
-    h('div', { class: 'day-head' }, h('b', {}, `יום ${d.name}`), h('span', {}, ddmm(d.date)), d.today ? h('span', { class: 'tag' }, 'היום') : null),
-    SLOTS.map(([slot, name]) => h('div', { class: `slot ${slot}` },
-      h('div', { class: 'slot-head' }, h('span', {}, name),
-        h('button', { 'aria-label': `שיבוץ ל${name} יום ${d.name}`, onclick: () => { s.sheet = { kind: 'shift', week: w.week, day: i, slot, role: 'service', ...d.slots[slot].usual }; render(); } }, '+ שיבוץ')),
-      d.slots[slot].staff.map((p) => placedRow(w, i, slot, p)))))));
-  if (w.log.length) out.push(h('details', { class: 'card' }, h('summary', { style: 'font-weight:800' }, 'שינויים אחרונים'),
-    h('div', { class: 'log' }, w.log.slice(0, 15).map((x) => h('div', {}, x.text, h('br'), h('small', {}, `${x.name} · ${when(x.at)}`))))));
-  return out;
 }
+
+// The clock (the shop's): the hours as on a phone, 1–12 outside, 13–23 and 00 inside; the minutes by quarters.
+const HOUR_MARKS = Array.from({ length: 24 }, (_, hr) => ({ value: hr, label: hr === 0 ? '00' : String(hr), at: hr % 12, inner: hr === 0 || hr > 12 }));
+const MINUTE_MARKS = [0, 15, 30, 45].map((m) => ({ value: m, label: two(m), at: m / 5, inner: false }));
+/** The hour at [angle] (degrees from 12 o'clock, clockwise). */
+const hourAt = (angle, inner) => { const i = Math.round(angle / 30) % 12; return inner ? (i === 0 ? 0 : i + 12) : (i === 0 ? 12 : i); };
+/** The quarter of an hour nearest [angle]. */
+const minuteAt = (angle) => (Math.round(angle / 90) % 4) * 15;
+const svgEl = (tag, attrs = {}, text) => {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  if (text != null) el.textContent = text;
+  return el;
+};
+/** A clock face: tap a number or drag the hand; [onChange] follows the finger, [onDone] gets where it was let go. */
+function clockDial(marks, selected, valueAt, onChange, onDone) {
+  const C = 130, rings = marks.some((m) => m.inner);
+  const pos = (m) => { const a = (m.at * Math.PI) / 6, r = m.inner ? 68 : 104; return [C + r * Math.sin(a), C - r * Math.cos(a)]; };
+  const svg = svgEl('svg', { viewBox: '0 0 260 260', class: 'dial' });
+  const draw = (sel) => {
+    const m = marks.find((x) => x.value === sel);
+    svg.replaceChildren(svgEl('circle', { cx: C, cy: C, r: C, class: 'face' }));
+    if (!rings) marks.forEach((x) => { const [px, py] = pos(x); svg.append(svgEl('circle', { cx: px, cy: py, r: 19, class: 'q' })); });
+    if (m) {
+      const [px, py] = pos(m);
+      svg.append(svgEl('line', { x1: C, y1: C, x2: px, y2: py, class: 'hand' }), svgEl('circle', { cx: C, cy: C, r: 4, class: 'dot' }), svgEl('circle', { cx: px, cy: py, r: 20, class: 'dot' }));
+    }
+    marks.forEach((x) => {
+      const [px, py] = pos(x);
+      svg.append(svgEl('text', { x: px, y: py, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: (x.inner ? 'in' : 'st') + (x === m ? ' on' : '') }, x.label));
+    });
+  };
+  draw(selected);
+  let down = null, moved = false, cur = selected;
+  const at = (e) => {
+    const b = svg.getBoundingClientRect();
+    const x = ((e.clientX - b.left) * 260) / b.width - C, y = ((e.clientY - b.top) * 260) / b.height - C;
+    let a = (Math.atan2(x, -y) * 180) / Math.PI;
+    if (a < 0) a += 360;
+    return valueAt(a, rings && Math.hypot(x, y) < 86);
+  };
+  svg.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; moved = false; svg.setPointerCapture(e.pointerId); e.preventDefault(); });
+  svg.addEventListener('pointermove', (e) => {
+    if (!down || (!moved && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 8)) return;
+    moved = true;
+    cur = at(e); draw(cur); onChange(cur);
+  });
+  svg.addEventListener('pointerup', (e) => {
+    if (!down) return;
+    down = null;
+    const v = moved ? cur : at(e);
+    draw(v); onDone(v);
+  });
+  svg.addEventListener('pointercancel', () => { down = null; });
+  return svg;
+}
+/** Hours from–to on the clock: a tap opens it under them, the hour, then by itself the minutes. */
+function hourPicker(init) {
+  const hours = { from: init.from ?? '', to: init.to ?? '' };
+  let picking = null, pH = null, pM = 0, mode = 'h';
+  const hoursEl = h('div', { class: 'hours' }), pickerEl = h('div', {});
+  const openHour = (k) => {
+    picking = picking === k ? null : k;
+    const t = /^(\d\d):(\d\d)$/.exec(hours[k]);
+    pH = t ? +t[1] : null; pM = t ? (Math.round(+t[2] / 15) % 4) * 15 : 0; mode = 'h';
+    draw();
+    if (picking) pickerEl.scrollIntoView({ block: 'nearest' });
+  };
+  const draw = () => {
+    hoursEl.replaceChildren(...[['from', 'מ-'], ['to', 'עד']].map(([k, label]) => h('button', {
+      class: 'hour-btn' + (hours[k] ? ' set' : '') + (picking === k ? ' open' : ''), type: 'button', onclick: () => openHour(k),
+    }, h('span', { class: 'l' }, label), h('span', { class: 'v' }, hours[k] ? ltrText(hours[k]) : 'לא חובה'))));
+    if (!picking) { pickerEl.replaceChildren(); return; }
+    const hh = h('button', { class: 'part' + (mode === 'h' ? ' on' : ''), type: 'button', onclick: () => { mode = 'h'; draw(); } }, pH == null ? '--' : two(pH));
+    const mm = h('button', { class: 'part' + (mode === 'm' ? ' on' : ''), type: 'button', onclick: () => { mode = 'm'; draw(); } }, two(pM));
+    const dial = mode === 'h'
+      ? clockDial(HOUR_MARKS, pH, hourAt, (v) => { hh.textContent = two(v); }, (v) => { pH = v; mode = 'm'; draw(); })
+      : clockDial(MINUTE_MARKS, pM, minuteAt, (v) => { mm.textContent = two(v); }, (v) => { pM = v; mm.textContent = two(v); });
+    pickerEl.replaceChildren(h('div', { class: 'picker' },
+      h('div', { class: 'row' }, h('span', { class: 't' }, picking === 'from' ? 'מאיזו שעה?' : 'עד איזו שעה?'),
+        hours[picking] ? h('button', { class: 'link', type: 'button', onclick: () => { hours[picking] = ''; picking = null; draw(); } }, 'בלי שעה') : null),
+      h('div', { class: 'readout', dir: 'ltr' }, hh, h('span', {}, ':'), mm),
+      dial,
+      h('div', { class: 'acts' },
+        h('button', { class: 'primary', type: 'button', disabled: pH == null, onclick: () => { hours[picking] = `${two(pH)}:${two(pM)}`; picking = null; draw(); } }, 'אישור'),
+        h('button', { class: 'ghost', type: 'button', onclick: () => { picking = null; draw(); } }, 'ביטול'))));
+  };
+  draw();
+  const ok = () => (hours.from && hours.to && lateOf(hours.to) <= lateOf(hours.from) ? (toast(ERRORS['bad hours']), false) : true);
+  const set = (v) => { hours.from = v.from ?? ''; hours.to = v.to ?? ''; picking = null; draw(); };
+  return { hours, els: [hoursEl, pickerEl], ok, set };
+}
+
+/**
+ * The sheet of one place in a shift (as the shop's): the quick button puts me in or takes off whoever is chosen, or
+ * one is chosen from the list, with the hours and a note. The buttons only choose; "שמור" does it. A double is one
+ * box, with one start and one end. A place that was added has its role to choose too.
+ */
 function shiftSheet() {
   const sh = s.sheet, w = s.shifts;
-  const where = `${sh.slot === 'morning' ? 'בוקר' : 'ערב'} יום ${DAYS[sh.day]} ${ddmm(w.days[sh.day].date)}`;
-  const here = new Set(w.days[sh.day].slots[sh.slot].staff.map((p) => p.key));
-  const done = (r) => { s.shifts = r.shifts; s.sheet = null; render(); };
-  const from = h('input', { type: 'time', value: sh.from ?? '', oninput: (e) => { sh.from = e.target.value; } });
-  const to = h('input', { type: 'time', value: sh.to ?? '', oninput: (e) => { sh.to = e.target.value; } });
-  const note = h('input', { value: sh.note ?? '', placeholder: 'למשל: מגיע מאוחר', oninput: (e) => { sh.note = e.target.value; } });
-  const save = (btn) => {
-    if (!sh.person) { toast('צריך לבחור עובד'); return; }
-    if (sh.double) act(btn, 'shiftDouble', { week: sh.week, day: sh.day, person: sh.person, role: sh.role }, done);
-    else act(btn, 'shiftPut', { week: sh.week, day: sh.day, slot: sh.slot, person: sh.person, role: sh.role, from: sh.from ?? '', to: sh.to ?? '', note: sh.note ?? '' }, done);
+  if (!w?.days) return [];
+  // The message of the last save would cover the clock.
+  document.querySelector('.toast')?.remove();
+  const d = w.days[sh.day], me = w.me.key;
+  const at = (slot) => d.slots[slot].staff;
+  const opposite = sh.slot === 'morning' ? 'evening' : 'morning';
+  const c = at(sh.slot).find((p) => p.key === sh.person) ?? null;
+  const e2 = sh.double ? at('evening').find((p) => p.key === sh.person) : null;
+  const nameOf = (k) => [...w.people, ...(c ? [c] : [])].find((p) => p.key === k)?.name ?? '';
+  const now = c?.key ?? '';
+  let role = sh.role, dbl = sh.double;
+  const done = (msg) => { s.sheet = null; toast(msg); render(); };
+  /** Something was saved and then a call failed: the table shows what there is. */
+  const stopped = () => { s.sheet = null; render(); };
+
+  // Who can be chosen: not those already in this shift in another place (a role a person a shift).
+  const taken = new Set((sh.double ? [...at('morning'), ...at('evening')] : at(sh.slot)).map((p) => p.key).filter((k) => k !== now));
+  const list = [...w.people, ...(c && !w.people.some((p) => p.key === c.key) ? [c] : [])].filter((p) => !taken.has(p.key));
+  const canMe = list.some((p) => p.key === me);
+  const items = [...list.map((p) => [p.key, p.key === me ? `${p.name} (אני)` : p.name]), ['', 'אף אחד']].map(([key, label]) => {
+    const box = h('input', { type: 'radio', name: 'who', value: key, checked: key === now, onchange: () => { drawMain(); sayPending(); } });
+    return { key, box, el: h('label', { class: 'check' }, box, label) };
+  });
+  const chosen = () => items.find((x) => x.box.checked)?.key ?? '';
+  const choose = (k) => { items.forEach((x) => { x.box.checked = x.key === k; }); drawMain(); sayPending(); };
+
+  /** In a double, whose place in the other shift is taken: the cook's or the waiter's; an added place takes no one's. */
+  const facing = () => (sh.main ? dayRows(d, w.roles).find((r) => r.main && r.role === role)?.[opposite] ?? null : null);
+  /** What "שמור" will do, said before it is pressed. */
+  const pendingEl = h('div', { class: 'note-line pending' });
+  function sayPending() {
+    const k = chosen(), mine = k === me, both = sh.double ? ', בוקר וערב' : '';
+    pendingEl.textContent = !k ? (now ? `בלחיצה על שמור: הסרה ${now === me ? 'שלך' : `של ${nameOf(now)}`} מהמשמרת${both}.` : '')
+      : dbl && !sh.double ? `בלחיצה על שמור: משמרת כפולה ${mine ? 'שלך' : `ל${nameOf(k)}`}, בוקר וערב.`
+        : k === now ? '' : `בלחיצה על שמור: שיבוץ ${mine ? 'שלך' : `של ${nameOf(k)}`}${now ? ` במקום ${nameOf(now)}` : ' במשמרת'}${both}.`;
+  }
+  // The main button says what it does to whoever is chosen now: green to put in, red to take off.
+  const mainBtn = h('button', { class: 'ghost', onclick: () => { const k = chosen(); choose(k ? (k === now ? '' : now) : me); } });
+  function drawMain() {
+    const k = chosen();
+    mainBtn.className = 'ghost ' + (k ? 'take' : 'put');
+    mainBtn.hidden = !k && !canMe;
+    mainBtn.textContent = !k ? 'שבץ אותי במשמרת' : `הסר ${k === me ? 'אותי' : `את ${nameOf(k)}`} מהמשמרת`;
+  }
+
+  // The hours: those of the place, or the role's usual ones; of a double, the morning's start and the evening's end.
+  const startHours = () => {
+    const u = (slot) => d.slots[slot].usual[role];
+    if (sh.double) return { from: c.from, to: e2.to };
+    if (!dbl) return c ? { from: c.from, to: c.to } : u(sh.slot);
+    const there = facing(), of = (slot) => (slot === sh.slot ? c : there) ?? u(slot);
+    return { from: of('morning').from, to: of('evening').to };
   };
+  const hf = hourPicker(startHours());
+  const roleSeg = h('div', { class: 'seg' });
+  const drawRoles = () => roleSeg.replaceChildren(...w.roles.map((r) => h('button', { type: 'button', class: role === r.key ? 'on' : null, onclick: () => {
+    role = r.key; drawRoles();
+    if (!c) hf.set(startHours());
+  } }, r.text)));
+  drawRoles();
+  const noteWas = [...new Set([c?.note, e2?.note])].filter(Boolean).join(' · ');
+  const noteIn = h('input', { type: 'text', value: noteWas, maxlength: 80, placeholder: 'למשל: חצי יום', autocomplete: 'off' });
+  const dblBtn = h('button', { class: 'ghost', onclick: () => {
+    dbl = !dbl;
+    dblBtn.textContent = dbl ? 'ביטול משמרת כפולה' : 'משמרת כפולה (בוקר וערב)';
+    hf.set(startHours());
+    if (dbl && !chosen() && canMe) choose(me);
+    sayPending();
+  } }, 'משמרת כפולה (בוקר וערב)');
+
+  /** One person in both shifts, then what was changed in the hours and the note: on the morning's start, the evening's end. */
+  const saveDouble = async (k) => {
+    const { from, to } = hf.hours, note = noteIn.value.trim();
+    if (!sh.double || k !== now || role !== sh.role) {
+      const other = sh.double ? null : facing();
+      const out = [...(now && now !== k ? [[now, sh.double ? 'בבוקר ובערב' : `ב${slotName(sh.slot)}`]] : []),
+        ...(other && other.key !== k && !at(opposite).some((p) => p.key === k && p.role === role) ? [[other.key, `ב${slotName(opposite)}`, other.name]] : [])];
+      // Already in the other shift in another role: moved, as one has one role a shift.
+      const moved = sh.double ? null : at(opposite).find((p) => p.key === k && p.role !== role);
+      if (moved && !confirm(`${nameOf(k)} כבר ב${slotName(opposite)} בתור ${moved.roleText}. להעביר גם שם לתפקיד ${roleName(role)}?`)) return;
+      if (out.length && !confirm(`${out.map(([key, where, name]) => `${name ?? nameOf(key)} ${where}`).join(' ו')}: יוחלף במשמרת הכפולה. להמשיך?`)) return;
+      if (!(await shiftCall('shiftDouble', { day: sh.day, person: k, role, over: out.map(([key]) => key) }))) return;
+    }
+    const got = (slot) => s.shifts.days[sh.day].slots[slot].staff.find((p) => p.key === k);
+    const m = got('morning'), e = got('evening');
+    // The note is kept on the morning; the box shows both together.
+    const noted = note !== [...new Set([m?.note, e?.note])].filter(Boolean).join(' · ');
+    if (m && (from !== m.from || noted) && !(await shiftCall('shiftPut', { day: sh.day, slot: 'morning', person: k, from, ...(noted ? { note } : {}) }))) return stopped();
+    if (e && (to !== e.to || (noted && e.note)) && !(await shiftCall('shiftPut', { day: sh.day, slot: 'evening', person: k, to, ...(noted ? { note: '' } : {}) }))) return stopped();
+    done(k === me && k !== now ? 'שובצת למשמרת כפולה' : 'המשמרת הכפולה נשמרה');
+  };
+  const save = async () => {
+    const k = chosen(), { from, to } = hf.hours, note = noteIn.value.trim();
+    if (!k) {
+      if (!now) { if (dbl) { toast('צריך לבחור עובד'); return; } s.sheet = null; render(); return; }
+      const off = sh.double ? await shiftCall('shiftDouble', { day: sh.day, person: now, off: true }) : await shiftCall('shiftOff', { day: sh.day, slot: sh.slot, person: now });
+      if (off) done(now === me ? 'הוסרת מהמשמרת' : 'המשמרת נמחקה');
+      return;
+    }
+    if (!hf.ok()) return;
+    const was = startHours();
+    if (k === now && dbl === sh.double && role === sh.role && from === was.from && to === was.to && note === noteWas) return done('לא היה שינוי');
+    if (dbl) return saveDouble(k);
+    const instead = now && k !== now;
+    if (instead && !confirm(`${nameOf(now)} במשמרת הזו. להחליף?`)) return;
+    if (await shiftCall('shiftPut', { day: sh.day, slot: sh.slot, person: k, role, from, to, note, ...(instead ? { instead: now } : {}) })) {
+      done(k === me && k !== now ? (instead ? `שובצת במקום ${nameOf(now)}` : 'שובצת במשמרת') : 'הסידור נשמר');
+    }
+  };
+  drawMain();
+  const roleText = sh.main ? roleName(role) : c ? roleName(role) : 'עוד עובד';
   return [
-    h('h3', {}, sh.edit ? `${sh.name}: ${where}` : `שיבוץ ל${where}`),
-    sh.edit ? null : h('div', {}, h('div', { class: 'sub', style: 'margin:0 0 6px' }, 'מי'),
-      h('div', { class: 'seg' }, w.people.filter((p) => !here.has(p.key)).map((p) => h('button', { class: sh.person === p.key ? 'on' : null, onclick: () => { sh.person = p.key; render(); } }, p.me ? `${p.name} (אני)` : p.name)))),
-    h('div', {}, h('div', { class: 'sub', style: 'margin:0 0 6px' }, 'תפקיד במשמרת הזאת'),
-      h('div', { class: 'seg' }, w.roles.map((r) => h('button', { class: sh.role === r.key ? 'on' : null, onclick: () => { sh.role = r.key; render(); } }, r.text)))),
-    sh.double ? null : h('div', { class: 'row2' }, h('label', { class: 'field' }, 'משעה', from), h('label', { class: 'field' }, 'עד שעה', to)),
-    sh.double ? null : h('label', { class: 'field' }, 'הערה (לא חובה)', note),
-    sh.edit ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!sh.double, onchange: (e) => { sh.double = e.target.checked; render(); } }), 'משמרת כפולה: בוקר וערב באותו יום'),
-    h('button', { class: 'primary', onclick: (e) => save(e.currentTarget) }, sh.edit ? 'שמירה' : 'שיבוץ'),
-    sh.edit ? h('button', { class: 'ghost danger', onclick: (e) => { if (confirm(`להוריד את ${sh.name} מה${where}?`)) act(e.currentTarget, 'shiftOff', { week: sh.week, day: sh.day, slot: sh.slot, person: sh.person }, done); } }, 'הסרה מהמשמרת') : null,
+    h('h3', {}, `${roleText}, ${sh.double ? 'משמרת כפולה' : `משמרת ${slotName(sh.slot)}`}, יום ${d.name}`),
+    h('div', { class: 'sub' }, ddmm(d.date)),
+    sh.main ? null : h('div', {}, h('div', { class: 'note-line', style: 'margin-bottom:6px' }, 'תפקיד:'), roleSeg),
+    mainBtn,
+    sh.double ? null : dblBtn,
+    pendingEl,
+    h('div', { class: 'note-line' }, sh.double ? 'או בחרו מי בשתי המשמרות:' : 'או בחרו מי במשמרת:'),
+    h('div', { class: 'who-list' }, items.map((x) => x.el)),
+    sh.double ? h('div', { class: 'note-line' }, 'שעת התחלה (בוקר) ושעת סיום (ערב):') : null,
+    ...hf.els,
+    h('label', { class: 'field' }, 'הערה (לא חובה)', noteIn),
+    h('button', { class: 'primary', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; await save(); b.disabled = false; } }, 'שמור'),
+    h('button', { class: 'ghost', onclick: () => { s.sheet = null; render(); } }, 'סגור'),
   ];
 }
 
@@ -488,10 +749,15 @@ function todayShifts() {
   const w = s.shifts;
   return w && !w.error && w.week === w.now ? w.days.find((d) => d.today) : null;
 }
+/** The places every shift has with no one in them, in words. */
+const missing = (d, slot) => s.shifts.roles.filter((r) => r.main && !d.slots[slot].staff.some((p) => p.role === r.key)).map((r) => r.text);
 function homeTodo() {
   const out = [];
   const d = todayShifts();
-  if (d) for (const [slot, name] of SLOTS) if (!d.slots[slot].staff.length) out.push({ icon: 'shifts', warn: true, title: `אין אף אחד במשמרת ה${name} היום`, sub: 'לשבץ בסידור', go: () => goTab('shifts') });
+  if (d) for (const [slot, name] of SLOTS) {
+    const none = missing(d, slot);
+    if (none.length) out.push({ icon: 'shifts', warn: true, title: d.slots[slot].staff.length ? `אין ${none.join(' ואין ')} במשמרת ה${name} היום` : `אין אף אחד במשמרת ה${name} היום`, sub: 'לשבץ בסידור', go: () => goTab('shifts') });
+  }
   const live = (s.stock?.shortages ?? []).filter((x) => x.status === 'open');
   if (s.me?.boss && live.length) out.push({ icon: 'stock', warn: true, title: `${live.length === 1 ? 'חוסר אחד פתוח' : `${live.length} חוסרים פתוחים`}`, sub: live.slice(0, 3).map((x) => x.name).join(', '), go: () => goTab('stock') });
   if (s.me?.boss) {
@@ -537,7 +803,8 @@ function renderHome() {
       !s.shifts ? h('p', { class: 'muted' }, 'טוען…')
         : !d ? h('button', { class: 'link', style: 'align-self:flex-start;padding:0', onclick: () => goTab('shifts') }, 'לסידור השבוע')
           : h('div', {}, SLOTS.map(([slot, name]) => h('div', { class: 'today-row' }, h('span', {}, name),
-            d.slots[slot].staff.length ? h('span', { class: 'names' }, d.slots[slot].staff.map((p) => h('span', { class: 'who-chip' + (p.mine ? ' me' : '') }, p.name, h('small', {}, `${p.roleText} ${hoursText(p.from, p.to)}`))))
+            d.slots[slot].staff.length ? h('span', { class: 'names' }, d.slots[slot].staff.map((p) => h('span', { class: 'who-chip' + (p.mine ? ' me' : '') }, p.name, h('small', {}, `${p.roleText} ${shiftHours(p.from, p.to)}`))),
+              missing(d, slot).map((t) => h('span', { class: 'none' }, `חסר ${t}`)))
               : h('span', { class: 'none' }, 'אין אף אחד'))))),
   ];
 }

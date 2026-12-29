@@ -65,7 +65,7 @@ button.item:active { transform: scale(.99); }
 .error { background: var(--danger-bg); color: var(--danger); border-radius: 14px; padding: 12px 14px; }
 .link { background: none; border: 0; color: var(--ember); font-weight: 700; padding: 8px; }
 .toast { position: fixed; inset-inline: 16px; bottom: calc(136px + env(safe-area-inset-bottom)); margin: 0 auto; max-width: 520px; background: var(--char); color: var(--on-char);
-  border-radius: 14px; padding: 12px 16px; font-weight: 600; text-align: center; box-shadow: 0 4px 16px rgba(0,0,0,.2); transition: opacity .3s; z-index: 7; }
+  border-radius: 14px; padding: 12px 16px; font-weight: 600; text-align: center; box-shadow: 0 4px 16px rgba(0,0,0,.2); transition: opacity .3s; z-index: 7; pointer-events: none; }
 
 /* Buttons. */
 .primary { background: var(--ember); color: #fff; border: 0; border-radius: 14px; padding: 14px; font-weight: 700; font-size: 17px; }
@@ -144,30 +144,68 @@ label.field textarea { min-height: 70px; resize: vertical; }
 .none { color: var(--ember); font-weight: 600; font-size: 14px; }
 
 /* Shifts. */
-.week-nav { display: flex; align-items: center; gap: 8px; }
-.week-nav b { flex: 1; text-align: center; font-size: 17px; unicode-bidi: plaintext; }
-.week-nav button { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--outline); background: var(--surface); font-size: 20px; }
-.day { gap: 8px; }
-.day.today { border-color: var(--ember); box-shadow: 0 0 0 1px var(--ember), var(--shadow); }
-.day-head { display: flex; align-items: baseline; gap: 8px; }
-.day-head b { font-size: 17px; }
-.day-head span { color: var(--ink-2); font-size: 14px; }
-.day-head .tag { margin-inline-start: auto; background: var(--ember); color: #fff; font-size: 12px; font-weight: 700; border-radius: 99px; padding: 1px 8px; }
-.slot { border-radius: 14px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
-.slot.morning { background: #fdf3e2; }
-.slot.evening { background: #efe9f3; }
-.slot-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
-.slot-head span { flex: 1; }
-.slot-head button { border: 0; background: var(--surface); border-radius: 10px; padding: 6px 10px; font-weight: 700; color: var(--ember); font-size: 13px; }
-.placed { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 0; border-radius: 10px; padding: 8px 10px; text-align: start; width: 100%; }
-.placed .role { flex: none; font-size: 12px; font-weight: 700; border-radius: 8px; padding: 2px 8px; }
+/* The week as a table (the shop's, owner 2026-12-29): a row a day, a box a place, morning and evening side by side. */
+.week-nav { display: flex; align-items: center; gap: 6px; }
+.week-nav .t { flex: 1; text-align: center; }
+.week-nav .t b { display: block; font-size: 18px; font-weight: 800; unicode-bidi: plaintext; }
+.week-nav .t span { font-size: 13px; color: var(--ink-2); }
+.week-nav button { min-width: 56px; height: 44px; border-radius: 99px; border: 1px solid var(--outline); background: var(--surface); font-size: 18px; }
+.week { padding: 12px 10px; }
+.grid { display: grid; grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr); gap: 6px; align-items: stretch; }
+.grid + .grid:not(.heads + .grid) { border-top: 1px solid var(--line); padding-top: 10px; }
+.grid .hd { font-size: 13px; font-weight: 700; color: var(--ink-2); text-align: center; }
+.grid .day { display: flex; flex-direction: column; font-weight: 700; font-size: 14px; padding: 6px 2px; }
+.grid .day span { font-size: 12px; font-weight: 500; color: var(--ink-2); }
+.grid .day.today::after { content: 'היום'; align-self: flex-start; margin-top: 2px; background: var(--ember); color: #fff; border-radius: 99px; padding: 0 7px; font-size: 10.5px; }
+.grid .cell { background: var(--surface-2); border: 1px solid transparent; border-radius: 12px; padding: 6px; min-height: 58px; text-align: start;
+  display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; align-items: center; }
+.grid .cell.today { border-color: var(--bun); background: var(--ember-soft); }
+.grid .cell.double { grid-column: span 2; }
+.grid .cell.empty { border: 1.5px dashed var(--bun); background: none; align-content: center; }
+.grid .cell.empty::after { content: '+'; color: var(--ember); font-size: 20px; font-weight: 800; line-height: 1; margin: auto; }
+.grid .role { flex: none; font-size: 11px; font-weight: 700; border-radius: 7px; padding: 1px 6px; }
 .role.kitchen { background: #fde2da; color: #9a2c13; }
 .role.service { background: #e3f1d6; color: #3b6b1f; }
 .role.delivery { background: #e2ecf8; color: #24507a; }
-.placed b { flex: 1; min-width: 0; }
-.placed .hrs { font-size: 13px; color: var(--ink-2); unicode-bidi: plaintext; white-space: nowrap; }
-.placed.mine { box-shadow: inset 0 0 0 2px var(--ember); }
-.placed .note { display: block; font-size: 12px; color: var(--ink-2); font-weight: 400; }
+.grid .who { background: var(--char); color: var(--on-char); border-radius: 99px; padding: 2px 8px; font-size: 13px; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
+.grid .who.me { background: var(--ember); color: #fff; }
+.grid .nt { flex-basis: 100%; font-size: 12px; color: var(--ink-2); display: flex; align-items: center; gap: 4px; }
+.grid .tag { flex-basis: 100%; font-size: 10.5px; font-weight: 700; color: var(--warning); }
+.grid .tag span { background: var(--warning-bg); border-radius: 99px; padding: 1px 6px; }
+.grid .note-ic svg { width: 13px; height: 13px; fill: currentColor; display: block; transform: scaleX(-1); }
+.grid .more { background: none; border: 0; color: var(--ink-2); font-size: 12px; font-weight: 600; min-height: 32px; padding: 0 4px 4px; }
+.note-line { font-size: 13px; color: var(--ink-2); margin: 0 4px; }
+.note-line.pending { color: var(--ember); font-weight: 700; }
+.note-line.pending:empty { display: none; }
+.who-list { display: flex; flex-direction: column; }
+.who-list .check { min-height: 40px; }
+/* The sheet's main button by what is chosen: green to put me in, red to take off. */
+.ghost.put { background: var(--success-bg); color: var(--success); border-color: transparent; }
+.ghost.take { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
+/* A shift's hours, and the clock they are picked on. */
+.hours { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.hour-btn { display: flex; align-items: center; gap: 8px; min-height: 54px; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--outline); background: var(--surface-2); text-align: start; }
+.hour-btn .l { font-weight: 800; font-size: 17px; color: var(--ink-2); }
+.hour-btn .v { font-size: 14px; color: var(--ink-2); }
+.hour-btn.set { background: var(--ember-soft); border-color: var(--ember); }
+.hour-btn.set .v { font-size: 20px; font-weight: 800; color: var(--ink); }
+.hour-btn.open { box-shadow: 0 0 0 2px var(--ember); }
+.picker { display: flex; flex-direction: column; gap: 10px; background: var(--surface-2); border-radius: 16px; padding: 12px; }
+.picker .t { font-weight: 700; font-size: 14px; }
+.picker .row { display: flex; justify-content: space-between; align-items: center; }
+.picker .readout { display: flex; justify-content: center; align-items: center; gap: 4px; font-size: 36px; font-weight: 800; }
+.picker .part { border: 0; border-radius: 12px; background: var(--surface); padding: 2px 14px; color: var(--ink-2); }
+.picker .part.on { background: var(--ember-soft); color: var(--ember); }
+.picker .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dial { width: 100%; max-width: 260px; align-self: center; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.dial .face { fill: var(--surface); }
+.dial .q { fill: var(--ember-soft); }
+.dial .hand { stroke: var(--ember); stroke-width: 2; }
+.dial .dot { fill: var(--ember); }
+.dial text { pointer-events: none; fill: var(--ink); }
+.dial text.st { font-size: 18px; font-weight: 700; }
+.dial text.in { font-size: 14px; font-weight: 600; }
+.dial text.on { fill: #fff; }
 .log { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .log div { border-top: 1px solid var(--line); padding-top: 6px; }
 .log small { color: var(--ink-2); }
