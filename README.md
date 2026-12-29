@@ -118,7 +118,7 @@ gcloud functions list --account=info.kanibar@gmail.com --project=kanibar-invoice
   Drive `drive.file` (the app sees only files it created).
 - **Server function `fetchInvoiceLink`** (`cloud/index.js`): downloads an invoice from a link in
   an email. It accepts only the owner's sign-in token issued to the page's client, and fetches
-  only public addresses. Environment: `CLIENT_ID`, `ORIGINS`.
+  only public addresses. Environment: `CLIENT_ID`, `OWNER_EMAIL`, `ORIGINS`.
 - **No paid services.** Reading uses AI Studio's free tier with a key the owner pastes into the
   page (kept in the browser's storage, never in the code). Vertex AI is not used.
 
