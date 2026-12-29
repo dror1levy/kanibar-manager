@@ -117,7 +117,8 @@ function view(rec, week, people, me, today) {
  * saved after change; a new one when there is none), people() → [{key, name}] (who may be put in a shift)}.
  */
 export function shiftOps(store, clock = () => israel()) {
-  const people = async () => (await store.people()).filter((p) => p?.key && p?.name);
+  // Not the owner (owner, 2026-12-29), who is on the list for the tasks; one put in before stays until taken out.
+  const people = async () => (await store.people()).filter((p) => p?.key && p?.name && p.key !== 'owner');
   const fresh = async (me, week) => {
     const today = clock().date;
     const [rec, ps] = await Promise.all([store.get(week), people()]);

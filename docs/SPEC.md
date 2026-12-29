@@ -330,7 +330,8 @@ The look is "grill and charcoal" (owner, 2026-12-18): a charcoal header with a b
   someone is asked first and keeps the hours and the note. A person has one role in a shift, maybe another in the next.
   The hours start from `USUAL`: a cook 10:30–17:00 and 17:00–23:30, a waiter 11:00–17:00 and 17:00–23:00. With one
   person in a role in both shifts, the morning's end and the evening's start are one hour: one changed, so is the other.
-  A double shift is one box over both. Last week can be copied. Every change is logged. Not taken from the shop: its
+  A double shift is one box over both. Last week can be copied. Every change is logged.
+  The owner is not among those who can be put in a shift. Not taken from the shop: its
   holidays and birthdays, closed days, and the notice to the owner's phone.
 - **Stock (shortages):** an employee finds a product by text or by voice (Hebrew speech recognition, the best of what
   was heard) and reports it running low or out, with a note; something not on the list is reported in free words.
