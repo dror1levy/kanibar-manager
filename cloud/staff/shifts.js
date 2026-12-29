@@ -26,6 +26,8 @@ export const USUAL = {
   morning: { kitchen: { from: '10:30', to: '17:00' }, service: { from: '11:00', to: '17:00' }, delivery: { from: '11:00', to: '17:00' } },
   evening: { kitchen: { from: '17:00', to: '23:30' }, service: { from: '17:00', to: '23:00' }, delivery: { from: '17:00', to: '23:00' } },
 };
+/** No shift starts before 10:30, or ends after 01:00 at night (owner, 2026-12-29). */
+export const OPEN = { from: '10:30', to: '01:00' };
 /** An hour before this is the night after the evening (a shift that ends at 00:30). */
 const NIGHT = '06:00';
 
@@ -45,6 +47,12 @@ function timeOf(v) {
 }
 /** Minutes from the shift day's start, so 00:30 after an evening comes after 23:00. */
 const late = (t) => (t < NIGHT ? '1' : '0') + t;
+/** An hour given ([v]) in place of [was]: within [OPEN], unless it is the one already there (from before 2026-12-29). Only an end may be after midnight. */
+function hourOf(v, was, end) {
+  const t = timeOf(v);
+  if (t && t !== was && (end ? late(t) < late(OPEN.from) || late(t) > late(OPEN.to) : t < OPEN.from)) throw new Error('bad time');
+  return t;
+}
 /** The end after the start, when both are there; an end after midnight is the night after. */
 const checkHours = (x) => { if (x.from && x.to && late(x.to) <= late(x.from)) throw new Error('bad hours'); };
 export const hoursText = (from, to) => (from && to ? `${from}–${to}` : from ? `מ-${from}` : to ? `עד ${to}` : '');
@@ -104,7 +112,7 @@ function view(rec, week, people, me, today) {
   const who = (x) => ({ name: x.by, at: x.at, mine: x.byKey === mine });
   return {
     week, title: weekText(week), prev: addDays(week, -7), next: addDays(week, 7), now: weekOf(today), today,
-    days, empty: !filled(cells), roles: ROLES.map((r) => ({ key: r, text: ROLE_TEXT[r], main: MAIN.includes(r) })),
+    days, open: OPEN, empty: !filled(cells), roles: ROLES.map((r) => ({ key: r, text: ROLE_TEXT[r], main: MAIN.includes(r) })),
     changed: rec?.at ? who(rec) : null,
     log: [...(rec?.log ?? [])].reverse().slice(0, 30).map((x) => ({ text: x.text, ...who(x) })),
     people: people.map((p) => ({ key: p.key, name: p.name, me: p.key === mine })),
@@ -117,7 +125,8 @@ function view(rec, week, people, me, today) {
  * saved after change; a new one when there is none), people() → [{key, name}] (who may be put in a shift)}.
  */
 export function shiftOps(store, clock = () => israel()) {
-  const people = async () => (await store.people()).filter((p) => p?.key && p?.name);
+  // Not the owner (owner, 2026-12-29), who is on the list for the tasks; one put in before stays until taken out.
+  const people = async () => (await store.people()).filter((p) => p?.key && p?.name && p.key !== 'owner');
   const fresh = async (me, week) => {
     const today = clock().date;
     const [rec, ps] = await Promise.all([store.get(week), people()]);
@@ -187,8 +196,8 @@ export function shiftOps(store, clock = () => israel()) {
         const start = base ?? { ...usual(rec.cells, day, b.slot, role), note: '' };
         const x = {
           key, name: p.name, role,
-          from: b.from == null ? start.from ?? '' : timeOf(b.from),
-          to: b.to == null ? start.to ?? '' : timeOf(b.to),
+          from: b.from == null ? start.from ?? '' : hourOf(b.from, start.from),
+          to: b.to == null ? start.to ?? '' : hourOf(b.to, start.to, true),
           note: b.note == null ? start.note ?? '' : text(b.note, 80),
         };
         checkHours(x);

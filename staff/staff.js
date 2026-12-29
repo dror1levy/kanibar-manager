@@ -86,7 +86,7 @@ const ERRORS = {
   'employees only': 'רק עובדים כותבים בקשות והצעות.', 'no what': 'צריך לכתוב מה.', 'no note': 'צריך לכתוב משהו.', 'bad type': 'סוג לא תקין. רענן את הדף.',
   'unknown request': 'הבקשה לא נמצאה. רענן את הדף.', 'bad status': 'המצב לא תקין.', closed: 'הבקשה כבר סגורה.',
   'unknown task': 'המשימה כבר לא קיימת. רענן את הדף.', 'unknown person': 'העובד הזה כבר לא ברשימה. רענן את הדף.', 'bad date': 'התאריך לא תקין.',
-  'bad week': 'השבוע לא תקין.', 'bad shift': 'המשמרת לא תקינה.', 'bad role': 'צריך לבחור תפקיד.', 'bad time': 'השעה לא תקינה.',
+  'bad week': 'השבוע לא תקין.', 'bad shift': 'המשמרת לא תקינה.', 'bad role': 'צריך לבחור תפקיד.', 'bad time': 'השעה לא תקינה: בין 10:30 ל-01:00 בלילה.',
   'shift changed': 'הסידור השתנה בינתיים. סגרו, בדקו מה כתוב עכשיו ונסו שוב.',
   'bad hours': 'שעת הסיום צריכה להיות אחרי שעת ההתחלה.', 'nothing to copy': 'בשבוע הקודם אין סידור להעתיק.',
   'no product': 'צריך לבחור מוצר או לכתוב שם.', 'unknown product': 'המוצר כבר לא ברשימה. רענן את הדף.', 'unknown shortage': 'הדיווח כבר לא קיים. רענן את הדף.',
@@ -488,28 +488,25 @@ function renderShifts() {
   ];
 }
 
-// The clock (the shop's): the hours as on a phone, 1–12 outside, 13–23 and 00 inside; the minutes by quarters.
+// The clock (the shop's): the hours as on a phone, 1–12 outside, 13–23 and 00 inside; the minutes by quarters. Only the hours
+// that can be chosen are on it (owner, 2026-12-29): the restaurant's, and for the end only those after the start.
 const HOUR_MARKS = Array.from({ length: 24 }, (_, hr) => ({ value: hr, label: hr === 0 ? '00' : String(hr), at: hr % 12, inner: hr === 0 || hr > 12 }));
 const MINUTE_MARKS = [0, 15, 30, 45].map((m) => ({ value: m, label: two(m), at: m / 5, inner: false }));
-/** The hour at [angle] (degrees from 12 o'clock, clockwise). */
-const hourAt = (angle, inner) => { const i = Math.round(angle / 30) % 12; return inner ? (i === 0 ? 0 : i + 12) : (i === 0 ? 12 : i); };
-/** The quarter of an hour nearest [angle]. */
-const minuteAt = (angle) => (Math.round(angle / 90) % 4) * 15;
 const svgEl = (tag, attrs = {}, text) => {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
   if (text != null) el.textContent = text;
   return el;
 };
-/** A clock face: tap a number or drag the hand; [onChange] follows the finger, [onDone] gets where it was let go. */
-function clockDial(marks, selected, valueAt, onChange, onDone) {
-  const C = 130, rings = marks.some((m) => m.inner);
+/** A clock face of [marks]: tap a number or drag the hand, the nearest is taken; [onChange] follows the finger, [onDone] gets where it was let go. */
+function clockDial(marks, selected, onChange, onDone) {
+  const C = 130, minutes = marks.every((m) => MINUTE_MARKS.includes(m));
   const pos = (m) => { const a = (m.at * Math.PI) / 6, r = m.inner ? 68 : 104; return [C + r * Math.sin(a), C - r * Math.cos(a)]; };
   const svg = svgEl('svg', { viewBox: '0 0 260 260', class: 'dial' });
   const draw = (sel) => {
     const m = marks.find((x) => x.value === sel);
     svg.replaceChildren(svgEl('circle', { cx: C, cy: C, r: C, class: 'face' }));
-    if (!rings) marks.forEach((x) => { const [px, py] = pos(x); svg.append(svgEl('circle', { cx: px, cy: py, r: 19, class: 'q' })); });
+    if (minutes) marks.forEach((x) => { const [px, py] = pos(x); svg.append(svgEl('circle', { cx: px, cy: py, r: 19, class: 'q' })); });
     if (m) {
       const [px, py] = pos(m);
       svg.append(svgEl('line', { x1: C, y1: C, x2: px, y2: py, class: 'hand' }), svgEl('circle', { cx: C, cy: C, r: 4, class: 'dot' }), svgEl('circle', { cx: px, cy: py, r: 20, class: 'dot' }));
@@ -523,10 +520,9 @@ function clockDial(marks, selected, valueAt, onChange, onDone) {
   let down = null, moved = false, cur = selected;
   const at = (e) => {
     const b = svg.getBoundingClientRect();
-    const x = ((e.clientX - b.left) * 260) / b.width - C, y = ((e.clientY - b.top) * 260) / b.height - C;
-    let a = (Math.atan2(x, -y) * 180) / Math.PI;
-    if (a < 0) a += 360;
-    return valueAt(a, rings && Math.hypot(x, y) < 86);
+    const x = ((e.clientX - b.left) * 260) / b.width, y = ((e.clientY - b.top) * 260) / b.height;
+    const far = (m) => { const [px, py] = pos(m); return Math.hypot(px - x, py - y); };
+    return marks.reduce((best, m) => (far(m) < far(best) ? m : best)).value;
   };
   svg.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; moved = false; svg.setPointerCapture(e.pointerId); e.preventDefault(); });
   svg.addEventListener('pointermove', (e) => {
@@ -543,11 +539,18 @@ function clockDial(marks, selected, valueAt, onChange, onDone) {
   svg.addEventListener('pointercancel', () => { down = null; });
   return svg;
 }
-/** Hours from–to on the clock: a tap opens it under them, the hour, then by itself the minutes. */
-function hourPicker(init) {
+/** Hours from–to on the clock: a tap opens it under them, the hour, then by itself the minutes. [open]: the restaurant's hours. */
+function hourPicker(init, open) {
   const hours = { from: init.from ?? '', to: init.to ?? '' };
   let picking = null, pH = null, pM = 0, mode = 'h';
   const hoursEl = h('div', { class: 'hours' }), pickerEl = h('div', {});
+  /** Whether [k] may be at [hr]:[m]: within the restaurant's hours, an end only after the start; only an end may be after midnight. */
+  const fits = (k, hr, m) => {
+    const t = `${two(hr)}:${two(m)}`;
+    if (k === 'from') return t >= open.from;
+    return lateOf(t) > lateOf(open.from) && lateOf(t) <= lateOf(open.to) && (!hours.from || lateOf(t) > lateOf(hours.from));
+  };
+  const minutesOf = (hr) => MINUTE_MARKS.filter((m) => fits(picking, hr, m.value));
   const openHour = (k) => {
     picking = picking === k ? null : k;
     const t = /^(\d\d):(\d\d)$/.exec(hours[k]);
@@ -561,17 +564,23 @@ function hourPicker(init) {
     }, h('span', { class: 'l' }, label), h('span', { class: 'v' }, hours[k] ? ltrText(hours[k]) : 'לא חובה'))));
     if (!picking) { pickerEl.replaceChildren(); return; }
     const hh = h('button', { class: 'part' + (mode === 'h' ? ' on' : ''), type: 'button', onclick: () => { mode = 'h'; draw(); } }, pH == null ? '--' : two(pH));
-    const mm = h('button', { class: 'part' + (mode === 'm' ? ' on' : ''), type: 'button', onclick: () => { mode = 'm'; draw(); } }, two(pM));
+    const mm = h('button', { class: 'part' + (mode === 'm' ? ' on' : ''), type: 'button', disabled: pH == null || !minutesOf(pH).length, onclick: () => { mode = 'm'; draw(); } }, two(pM));
     const dial = mode === 'h'
-      ? clockDial(HOUR_MARKS, pH, hourAt, (v) => { hh.textContent = two(v); }, (v) => { pH = v; mode = 'm'; draw(); })
-      : clockDial(MINUTE_MARKS, pM, minuteAt, (v) => { mm.textContent = two(v); }, (v) => { pM = v; mm.textContent = two(v); });
+      ? clockDial(HOUR_MARKS.filter((x) => minutesOf(x.value).length), pH, (v) => { hh.textContent = two(v); }, (v) => { pH = v; if (!fits(picking, pH, pM)) pM = minutesOf(pH)[0].value; mode = 'm'; draw(); })
+      : clockDial(minutesOf(pH), pM, (v) => { mm.textContent = two(v); }, (v) => { pM = v; draw(); });
     pickerEl.replaceChildren(h('div', { class: 'picker' },
       h('div', { class: 'row' }, h('span', { class: 't' }, picking === 'from' ? 'מאיזו שעה?' : 'עד איזו שעה?'),
         hours[picking] ? h('button', { class: 'link', type: 'button', onclick: () => { hours[picking] = ''; picking = null; draw(); } }, 'בלי שעה') : null),
       h('div', { class: 'readout', dir: 'ltr' }, hh, h('span', {}, ':'), mm),
       dial,
       h('div', { class: 'acts' },
-        h('button', { class: 'primary', type: 'button', disabled: pH == null, onclick: () => { hours[picking] = `${two(pH)}:${two(pM)}`; picking = null; draw(); } }, 'אישור'),
+        h('button', { class: 'primary', type: 'button', disabled: pH == null || !fits(picking, pH, pM), onclick: () => {
+          hours[picking] = `${two(pH)}:${two(pM)}`;
+          // A start at or after the end: the end is chosen again.
+          const again = picking === 'from' && hours.to && lateOf(hours.to) <= lateOf(hours.from);
+          picking = null;
+          if (again) { hours.to = ''; openHour('to'); } else draw();
+        } }, 'אישור'),
         h('button', { class: 'ghost', type: 'button', onclick: () => { picking = null; draw(); } }, 'ביטול'))));
   };
   draw();
@@ -640,7 +649,7 @@ function shiftSheet() {
     const there = facing(), of = (slot) => (slot === sh.slot ? c : there) ?? u(slot);
     return { from: of('morning').from, to: of('evening').to };
   };
-  const hf = hourPicker(startHours());
+  const hf = hourPicker(startHours(), w.open);
   const roleSeg = h('div', { class: 'seg' });
   const drawRoles = () => roleSeg.replaceChildren(...w.roles.map((r) => h('button', { type: 'button', class: role === r.key ? 'on' : null, onclick: () => {
     role = r.key; drawRoles();
