@@ -4,80 +4,22 @@
 // the link, and from a web page the "download original" / PDF link, a few steps at most.
 //
 // Only the owner can use it: each request carries the Google access token of the web page's
-// sign-in, and it must be issued to the page's OAuth client with Gmail access. Only public web
-// addresses are fetched (no internal or cloud-metadata addresses).
+// sign-in, and it must be issued to the page's OAuth client, for the account in env OWNER_EMAIL, with
+// Gmail access (owner.js). Only public web addresses are fetched (net.js).
 import functions from '@google-cloud/functions-framework';
-import dns from 'node:dns/promises';
-import net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { getter } from './net.js';
+import { ownerCheck } from './owner.js';
 
-const CLIENT_ID = process.env.CLIENT_ID;
 const ORIGINS = (process.env.ORIGINS ?? '').split(/[,;]/).map((s) => s.trim()).filter(Boolean);
 const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const MAX_BYTES = 15 * 1024 * 1024;
 const MAX_STEPS = 4; // pages followed after the email's link
-const MAX_REDIRECTS = 6;
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
 
-// --- the owner's sign-in -----------------------------------------------------------------
-const verified = new Map(); // token -> {until, scopes}
-/** The token of the page's sign-in when it is issued to the page's client with [scope]; else null. */
-async function allowed(auth, scope = GMAIL_SCOPE) {
-  const token = /^Bearer (.+)$/.exec(auth ?? '')?.[1];
-  if (!token || !CLIENT_ID) return null;
-  let v = verified.get(token);
-  if (!v || v.until < Date.now()) {
-    const r = await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(token));
-    if (!r.ok) return null;
-    const info = await r.json();
-    if (info.aud !== CLIENT_ID && info.azp !== CLIENT_ID) return null;
-    v = { until: Date.now() + Math.min(+info.expires_in || 0, 600) * 1000, scopes: String(info.scope ?? '').split(' ') };
-    verified.set(token, v);
-  }
-  return v.scopes.includes(scope) ? token : null;
-}
-
-// --- public addresses only ---------------------------------------------------------------
-function privateIp(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-  }
-  const v = ip.toLowerCase();
-  if (v.startsWith('::ffff:')) return privateIp(v.slice(7));
-  return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80');
-}
-async function publicUrl(raw) {
-  let u;
-  try { u = new URL(raw); } catch { return null; }
-  if (!['http:', 'https:'].includes(u.protocol) || (u.port && !['80', '443'].includes(u.port))) return null;
-  const host = u.hostname.replace(/^\[|\]$/g, '');
-  if (/(^|\.)(internal|local|localhost)$/i.test(host)) return null;
-  const addrs = net.isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true }).catch(() => []);
-  if (!addrs.length || addrs.some((a) => privateIp(a.address))) return null;
-  return u;
-}
-
-/** GET with redirects followed by hand, so every hop is checked. */
-async function get(raw) {
-  let url = raw;
-  for (let i = 0; i <= MAX_REDIRECTS; i++) {
-    const u = await publicUrl(url);
-    if (!u) return null;
-    const r = await fetch(u, { redirect: 'manual', headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(20000) });
-    if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { url = new URL(r.headers.get('location'), u).toString(); continue; }
-    if (!r.ok) return null;
-    if (+(r.headers.get('content-length') ?? 0) > MAX_BYTES) return null;
-    const chunks = [];
-    let size = 0;
-    for await (const c of r.body) { size += c.length; if (size > MAX_BYTES) return null; chunks.push(c); }
-    return { bytes: Buffer.concat(chunks), type: r.headers.get('content-type'), disposition: r.headers.get('content-disposition'), url: u.toString() };
-  }
-  return null;
-}
+const allowed = ownerCheck({ clientId: process.env.CLIENT_ID, email: process.env.OWNER_EMAIL });
+const get = getter({ maxBytes: MAX_BYTES });
 
 // --- InvoiceLinks.kt ---------------------------------------------------------------------
 const GOOD = ['חשבונית', 'invoice', 'הורד', 'להורדה', 'download', 'pdf', 'לצפייה', 'צפייה', 'צפה', 'מסמך', 'document', 'קבלה', 'receipt'];
@@ -163,7 +105,7 @@ function cors(req, res) {
 
 functions.http('fetchInvoiceLink', async (req, res) => {
   if (cors(req, res)) return;
-  if (!(await allowed(req.get('authorization')))) return res.status(401).json({ error: 'not allowed' });
+  if (!(await allowed(req.get('authorization'), GMAIL_SCOPE))) return res.status(401).json({ error: 'not allowed' });
   const links = Array.isArray(req.body?.links) ? req.body.links.slice(0, 3).filter((l) => typeof l === 'string') : [];
   for (const link of links) {
     try {
