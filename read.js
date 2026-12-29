@@ -149,6 +149,16 @@ export async function readWithRetry(name, type, bytes) {
   }
 }
 
+/** A delivery note's reading. Its lines are all it is kept for, and a reading sometimes comes back without them (the same
+ *  file read again has them): then it is read once more, and the reading with lines is kept. */
+export async function readNote(name, type, bytes, read = readWithRetry, wait = sleep) {
+  const first = await read(name, type, bytes);
+  if (first?.lines?.length) return first;
+  await wait(3000);
+  const again = await read(name, type, bytes).catch((e) => { if (e.fatal) throw e; return null; });
+  return again?.lines?.length ? again : first;
+}
+
 /** Gmail search for the email an invoice came from, by what is stored about it (the id may be missing or of another kind). */
 function mailQuery(inv) {
   const id = String(inv.emailId ?? '').replace(/^<|>$/g, '');

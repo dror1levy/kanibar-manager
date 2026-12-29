@@ -4,7 +4,7 @@ import { renew } from './auth.js';
 import { MAX_BYTES, QUERY, REPORT_WORDS, SKIP_WORDS, TAX_WORDS } from './const.js';
 import { fromName, has, sha256, sleep, uid } from './dom.js';
 import { candidates, client as gmailClient, mimeType } from './gmail.js';
-import { fetchLink, fromExtraction, readFile, readWithRetry } from './read.js';
+import { fetchLink, fromExtraction, readFile, readNote } from './read.js';
 import { outsideNote } from './reports.js';
 import { data, note, render, tokenFresh, ui } from './state.js';
 import { save, uploadFile } from './store.js';
@@ -122,7 +122,7 @@ async function importNotes(ids, gmail) {
       if (f.link) inv.driveId = await uploadFile(f.fileName, f.type, f.bytes, { role: 'file' }).catch(() => null);
       const day = new Date(m.receivedAt).toISOString().slice(0, 10);
       try {
-        const x = fromExtraction(await readWithRetry(f.fileName, f.type, f.bytes));
+        const x = fromExtraction(await readNote(f.fileName, f.type, f.bytes));
         // A delivery note, whatever the reading called it: not an expense, kept for its lines.
         data.invoices.push({ ...inv, ...x, docType: 'delivery_note', status: 'not', date: x.date ?? day });
         stats.added++;
