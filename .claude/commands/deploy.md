@@ -14,6 +14,8 @@ Do this, stopping and reporting if any step fails:
 3. `git status --short` to see what changed. Any script changed: raise the number all the
    scripts share in `index.html` (`sed -i 's/\.js?v=OLD/.js?v=NEW/' index.html`), never one of them alone.
    `style.css` changed: raise its own.
+   After raising the number: `deno run --allow-read --allow-write docs/csp.js`, then
+   `deno test --allow-read tests/safe.test.js`.
 4. Commit with a message in the style of this repo's log: what the user now sees, in a
    sentence, not a list of files. End it with
    `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`.

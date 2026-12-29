@@ -339,7 +339,8 @@ The look is "grill and charcoal" (owner, 2026-12-18): a charcoal header with a b
 - **Server:** `cloud/staff/` (function `staff`, Firestore in the restaurant's project): `shifts.js`, `requests.js`,
   `tasks.js`, `stock.js`, pure rules with tests (`deno test --no-check cloud/staff/`). The employee's key is sent as
   `x-key`; the admin app's calls carry its Google sign-in, accepted only when issued to the app's OAuth client for
-  `OWNER_EMAIL`. Env: `CLIENT_ID`, `OWNER_EMAIL`, `ORIGINS`. No prices, invoices or money are kept there.
+  `OWNER_EMAIL`. Env: `CLIENT_ID`, `OWNER_EMAIL`, `ORIGINS`. A key is a sign-in, so only the owner's calls get keys back;
+  employees and managers see each person by an id made from it (`ids.js`). No prices, invoices or money are kept there.
   Nobody is notified by push (there is no native app): the red dots and the home list show what is new.
 - **Trying it locally:** serve the folder and open `/staff/?dev` (`&as=avi`, `&as=rona` for a manager): the server's
   rules run in the page, kept in `localStorage['staff-dev']`, with a few sample products.

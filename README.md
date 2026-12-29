@@ -29,6 +29,7 @@ the data is kept.
 | `app.js` | The start alone: wires the page together, signs in, and the listeners that belong to no one part |
 | `const.js` | The names, addresses and lists that never change: Google scopes, Drive ids, categories, document types, months. APP stays 'kanibar-invoices': it is how the saved data is found in Drive |
 | `state.js` | The data and the screen state, the slots the page is wired to at startup, and the small questions every part asks (is the sign-in fresh, is this the phone's list) |
+| `safe.js` | What comes from outside made harmless: which file types may open, where a link may lead, a CSV cell Excel will not run |
 | `store.js` | Saving: localStorage, the one folder in Drive with the state file and the files added by hand, and the three-way merge |
 | `auth.js` | Signing in with Google and keeping the token fresh |
 | `dom.js` | Making elements, formatting numbers, dates and names, icons, and the small shared bits of layout |
@@ -78,7 +79,7 @@ the data is kept.
 | `staffadmin.js` | The admin app's card for the employees' app: links, managers, and sending the products |
 | `staff/` | The employees' app (PWA): shifts, shortages, requests and improvement suggestions, tasks |
 | `android/` | The Android app: the site as an app, invoices from WhatsApp's backup, and the summaries of chats |
-| `cloud/` | The server function that downloads invoices from email links |
+| `cloud/` | The server function that downloads invoices from email links (`net.js`: public addresses only; `owner.js`: the owner only) |
 | `cloud/staff/` | The employees' app's server (Firestore), with its tests |
 | `docs/SPEC.md` | How it works and how the data is kept |
 | `docs/logo/` | The logo: `build.py` holds the shapes and writes the SVGs and the Android vectors |

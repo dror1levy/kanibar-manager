@@ -1,6 +1,7 @@
 // Making elements, formatting numbers, dates and names, icons, and the small shared bits of layout.
 
 import { MONTH_SHORT } from './const.js';
+import { safeHref } from './safe.js';
 import { ui } from './state.js';
 
 export const h = (tag, attrs = {}, ...kids) => {
@@ -9,6 +10,7 @@ export const h = (tag, attrs = {}, ...kids) => {
     if (v == null || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'value') el.value = v;
+    else if (k === 'href') { const to = safeHref(v); if (to != null) el.setAttribute(k, to); }
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));

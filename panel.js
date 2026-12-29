@@ -12,6 +12,7 @@ import { emailUrl, FADE, labels } from './labels.js';
 import { productLines, productRaw } from './products.js';
 import { invoiceFile, readItems, reread } from './read.js';
 import { autoReport, bimonth, outsideReport, reportName, reportOf } from './reports.js';
+import { shownType } from './safe.js';
 import { data, narrow, note, render, ui } from './state.js';
 import { live, save, setDeleted } from './store.js';
 import { inlineEdit, supplierOptions, termsCard } from './widgets.js';
@@ -30,7 +31,7 @@ export async function openFile(inv, actions = null, ids = null) {
   try {
     const { bytes, type } = await withToken(() => invoiceFile(inv));
     if (ui.viewer?.inv !== inv) return;
-    Object.assign(ui.viewer, { loading: false, type, url: URL.createObjectURL(new Blob([bytes], { type })) });
+    Object.assign(ui.viewer, { loading: false, type, url: URL.createObjectURL(new Blob([bytes], { type: shownType(type) })) });
   } catch (e) { if (ui.viewer?.inv === inv) Object.assign(ui.viewer, { loading: false, error: e.message, final: e.final }); }
   render();
   // The file of a link that had not downloaded is now in Drive: read it, so the invoice gets its details.

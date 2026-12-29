@@ -6,6 +6,7 @@ import { fmtDate, h, money } from './dom.js';
 import { signed, view } from './invoices.js';
 import { emailUrl, sourceName } from './labels.js';
 import { invoiceFile } from './read.js';
+import { shownType } from './safe.js';
 import { data, note, render, ui } from './state.js';
 import { save } from './store.js';
 
@@ -20,7 +21,7 @@ export async function openCompare(dupe, originalId) {
     try {
       if (!p.inv.fileName && !p.inv.driveId && !p.inv.link) throw new Error('אין קובץ למסמך הזה.');
       const { bytes, type } = await withToken(() => invoiceFile(p.inv));
-      Object.assign(p, { loading: false, type, url: URL.createObjectURL(new Blob([bytes], { type })) });
+      Object.assign(p, { loading: false, type, url: URL.createObjectURL(new Blob([bytes], { type: shownType(type) })) });
     } catch (e) { Object.assign(p, { loading: false, error: e.message }); }
     render();
   }));
@@ -59,14 +60,26 @@ export function compareView() {
         }))),
       h('div', { class: 'cmp-files' }, pane(a, ca), pane(b, cb))));
 }
+/** pdf.js from its public server, run only when it is exactly the published file (its hash): it runs with this page's sign-in. */
+let pdfjsReady = null;
+const loadPdfjs = (lib) => pdfjsReady ??= (async () => {
+  const [main, worker] = await Promise.all([['pdf.min.mjs', '+0ti2moQlmLN7WZHE2RHIf5lV8hHxhxEalN0il3YZceG26fUPyOkR0hp9daxk1i7'],
+    ['pdf.worker.min.mjs', 'ToeVvShCxKc6CEvhHeMt0Q8A06pSPDbAlngO9nokrDmh914gk/pYd0N7D0a4Lz2o']].map(async ([f, hash]) => {
+    const r = await fetch(lib + f, { integrity: 'sha384-' + hash });
+    if (!r.ok) throw new Error(`${f}: ${r.status}`);
+    return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'text/javascript' }));
+  }));
+  const pdfjs = await import(main);
+  pdfjs.GlobalWorkerOptions.workerSrc = worker;
+  return pdfjs;
+})().catch((e) => { pdfjsReady = null; throw e; });
 /** A PDF in the panel. Where the browser cannot show a PDF in a frame (Chrome on Android), its pages are drawn with pdf.js. */
 export function pdfFrame(url) {
   if (navigator.pdfViewerEnabled !== false) return h('iframe', { src: url + '#navpanes=0&view=FitH' });
   const box = h('div', { class: 'pdf-pages' }, h('p', { class: 'muted center' }, 'טוען…'));
   (async () => {
     const lib = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
-    const pdfjs = await import(lib + 'pdf.min.mjs');
-    pdfjs.GlobalWorkerOptions.workerSrc = lib + 'pdf.worker.min.mjs';
+    const pdfjs = await loadPdfjs(lib);
     // Chrome on Android drops letters, dots and slashes from a PDF's embedded fonts when they are loaded as web fonts:
     // pdf.js draws every glyph as a path instead (disableFontFace). The character maps and standard fonts are for
     // PDFs that name a font without carrying it.

@@ -7,13 +7,13 @@ import { signed, view } from './invoices.js';
 import { labels, sourceName } from './labels.js';
 import { invoiceFile } from './read.js';
 import { canFile, filedAt, outsideReport, picked, reportName, reportOf, shownReport } from './reports.js';
+import { csvCell as cell } from './safe.js';
 import { data, note, render, tokenFresh, ui } from './state.js';
 import { drive, driveList, folder, json, save } from './store.js';
 
 /** The CSV text (with a BOM, so Excel reads the Hebrew): the export's columns, then any extra [name, fn] columns. */
 function csvText(rows, extra = []) {
   const cols = ['תאריך', 'דיווח', 'ספק', 'ח.פ/ע.מ', 'מספר חשבונית', 'סוג', 'קטגוריה', 'מקום', 'לפני מע"מ', 'מע"מ', 'סה"כ', 'מקור', 'נושא המייל', 'הונפק על ידי', 'ח.פ המנפיק', ...extra.map((x) => x[0])];
-  const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = rows.map((i) => [fmtDate(i.date), reportOf(i) ? reportName(reportOf(i)) : '', i.legalName, i.taxId, i.number, typeName(i.docType), i.category, i.location ?? '', i.beforeVat, i.vat, signed(i),
     sourceName(i), i.subject, i.issuer?.name, i.issuer?.taxId, ...extra.map((x) => x[1](i))].map(cell).join(','));
   return '﻿' + [cols.map(cell).join(','), ...lines].join('\r\n');

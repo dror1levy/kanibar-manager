@@ -4,6 +4,7 @@
 import { withToken } from './auth.js';
 import { APP, DRIVE, UPLOAD } from './const.js';
 import { orderOf } from './orders.js';
+import { shownType } from './safe.js';
 import { data, render, tokenFresh, ui } from './state.js';
 import { drive, driveList, uploadFile } from './store.js';
 
@@ -121,7 +122,7 @@ export async function loadGroups() {
 export const chatFile = (id, type) => withToken(async () => {
   const r = await fetch(`${DRIVE}/${id}?alt=media`, { headers: { Authorization: 'Bearer ' + ui.token } });
   if (!r.ok) throw new Error(`Drive ${r.status}`);
-  return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: type || 'audio/ogg' }));
+  return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: shownType(type || 'audio/ogg') }));
 });
 /** The summary and media of someone taken off the list go to Drive's bin. */
 export async function dropSummary(id) {

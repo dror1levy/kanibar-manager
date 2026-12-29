@@ -24,6 +24,9 @@ A push to `master` publishes to <https://dror1levy.github.io/kanibar-manager/>.
 2. Any script changed: raise the one number they all share in `index.html` (the import map and the `app.js` line)
    with `sed -i 's/\.js?v=OLD/.js?v=NEW/' index.html`. Never one of them alone: phones look for a new version by it.
    `style.css` has its own. Imports between the modules carry no `?v=`.
+   Then always `deno run --allow-read --allow-write docs/csp.js` (the page's security rules allow the import map by its hash, which
+   just changed) and `deno test --allow-read tests/safe.test.js`, which fails on an old hash. A new outside address the page
+   talks to joins the `Content-Security-Policy` line of `index.html` (or `staff/index.html`), or the browser blocks it.
 3. Commit, push, then poll `https://dror1levy.github.io/kanibar-manager/?x=RANDOM`
    with curl until the new version shows (about a minute).
 
@@ -35,6 +38,10 @@ admin app and offers no install. The source stays in `staff/` here. After changi
 `staff.css?v=` in `staff/index.html`, push here, then copy `staff/` over a clone of `kanibar-staff` (keep its
 `.nojekyll`), commit and push there, and poll `https://dror1levy.github.io/kanibar-staff/?x=RANDOM`. Its server URL is
 written in `staff/staff.js` (`API`), not imported from `config.js`, so the copy stands alone.
+
+**The servers** (`cloud/`, `cloud/staff/`) are not published by a push: they are deployed to Google Cloud on their own, on the owner's
+yes. All need env `CLIENT_ID`, `OWNER_EMAIL` and `ORIGINS`; without `OWNER_EMAIL` they let nobody in. A security fix there is
+deployed before it is pushed: the repository is public. Tests: `deno test --no-check --allow-net=127.0.0.1 cloud/`.
 
 **The Android app** (`android/`) shows the live site, so a push is enough unless `android/` itself changed. Then:
 raise `versionCode` in `android/app/build.gradle.kts`, run `./gradlew testDebugUnitTest assembleRelease` in `android/`

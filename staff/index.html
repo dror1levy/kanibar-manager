@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- What this page may run and talk to, and nothing else. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://me-west1-kanibar-invoices.cloudfunctions.net; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <title>קניבר · עובדים</title>
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#231c18">
@@ -18,6 +20,6 @@
 </head>
 <body>
   <div id="app" class="wrap"></div>
-  <script type="module" src="staff.js?v=2"></script>
+  <script type="module" src="staff.js?v=3"></script>
 </body>
 </html>
