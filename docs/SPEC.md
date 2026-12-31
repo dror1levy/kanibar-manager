@@ -222,6 +222,9 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
   their own, and the sub-tab "כל התשלומים" has everyone's together by the day paid, with a total for each month.
 - **Who left** (`gone`, "כבר לא עובד" in their details): their hours and payments stay, here and in the calendar. They are not offered for new
   shifts, and stay in the list while they are owed anything.
+- **A switch on each unpaid day** (owner, 2026-12-31): one press writes a payment of that day's full worth, dated today, with no
+  method or payer (filled in its edit form); pressed again it is removed. The day stays in the list until the page is left.
+  With no rate the payment form opens for that day, for its sum.
 - **Paid every day** (`every: 1`): each day of work is taken as paid in cash from the till that same day (owner, 2026-12-31).
   `payDaily` writes the payment, marked `auto`, when the tab opens, from `tillFrom` on (none: from the start). Hours with no rate
   stay open. "לא שולם" on it opens the day again for good (`owed`); hours corrected in the calendar change its sum too.
