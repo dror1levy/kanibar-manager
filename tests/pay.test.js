@@ -1,5 +1,5 @@
 // The rules of the wages tab, with invented people and sums: deno test tests/
-import { clashes, emptyPay, firstWeek, hoursOf, ledger, payable, payDaily, payments, rateOn, standing, sundayOf, takeShifts, typedNumber, unpaid } from '../pay.js';
+import { byDay, clashes, emptyPay, firstWeek, hoursOf, ledger, payable, payDaily, payments, rateOn, standing, sundayOf, takeShifts, typedNumber, unpaid } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 const TODAY = '2026-03-20'; // a Friday
@@ -151,4 +151,9 @@ Deno.test('paid every day: no rate, several days together or a day to come stay 
   const pay = one('2026-03-21'); pay.people.a.every = 1; pay.work.r = { person: 'a', date: '2026-03-10', end: '2026-03-11', hours: 9 };
   pay.people.b = { name: 'ב', every: 1, rates: {} }; pay.work.b1 = { person: 'b', date: '2026-03-15', hours: 8 };
   same([payDaily(pay, TODAY), Object.keys(pay.paid)], [false, []]);
+});
+Deno.test('on an employee\'s page the payments go by the day of work, the last first', () => {
+  const row = (date, paidOn, from) => ({ date, paidOn, from });
+  same(byDay([row('2026-03-02', '2026-03-20'), row('2026-03-09', '2026-03-20', '10:00'), row(undefined, '2026-03-05'), row('2026-03-09', '2026-03-09', '18:00'), row('2026-03-05', '2026-03-05')]).map((r) => (r.date ?? 'paid ' + r.paidOn) + (r.from ? ' ' + r.from : '')),
+    ['2026-03-09 18:00', '2026-03-09 10:00', 'paid 2026-03-05', '2026-03-05', '2026-03-02']);
 });
