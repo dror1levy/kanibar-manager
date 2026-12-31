@@ -17,7 +17,7 @@ export function weeksOf(month) {
 }
 
 /**
- * The month: {days: {date: [{who, name, role, from, to, hours}]}, loose: [{who, name, date, end, hours}] (the hours of
+ * The month: {days: {date: [{who, name, role, from, to, hours, check?}]}, loose: [{who, name, date, end, hours}] (the hours of
  * several days together, which no one day can show), people: {who: {name, role}}}. [roles]: {who: role} from the
  * settings' employees, for those with no role of their own in the wages.
  */
@@ -33,7 +33,7 @@ export function monthView(pay, roles, month) {
     const name = p.name.trim(), role = [p.role, roles[w.person]].find((r) => ROLE_TEXT[r]) ?? 'other';
     people[w.person] = { name, role };
     if (w.end && w.end !== w.date) loose.push({ who: w.person, name, date: w.date, end: w.end, hours: w.hours });
-    else (days[w.date] ??= []).push({ who: w.person, name, role, from: w.from ?? '', to: w.to ?? '', hours: w.hours });
+    else (days[w.date] ??= []).push({ who: w.person, name, role, from: w.from ?? '', to: w.to ?? '', hours: w.hours, ...(w.check ? { check: w.check } : {}) });
   }
   const by = (a, b) => a.name.localeCompare(b.name, 'he');
   for (const list of Object.values(days)) list.sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.from.localeCompare(b.from) || by(a, b));

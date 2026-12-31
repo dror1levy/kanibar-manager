@@ -25,6 +25,12 @@ Deno.test('hours that were paid stay as they were paid, once', () => {
   const view = monthView(pay, {}, '2026-03');
   same([view.days['2026-03-02'].map((x) => x.hours), view.days['2026-03-03'].map((x) => x.hours)], [[6], [5]]);
 });
+Deno.test('the times come along, and the mark of a guess', () => {
+  const pay = some();
+  pay.work = { 1: { person: 'a', date: '2026-03-02', from: '10:30', to: '17:00', hours: 6.5 }, 2: { person: 'a', date: '2026-03-03', hours: 8, check: 'half' } };
+  const { days } = monthView(pay, {}, '2026-03'), pick = (d) => { const { from, to, hours, check } = days[d][0]; return [from, to, hours, check ?? null]; };
+  same([pick('2026-03-02'), pick('2026-03-03')], [['10:30', '17:00', 6.5, null], ['', '', 8, 'half']]);
+});
 Deno.test('hours of several days are apart, in every month they touch', () => {
   const pay = some();
   pay.work = { 1: { person: 'b', date: '2026-03-30', end: '2026-04-02', hours: 20 } };

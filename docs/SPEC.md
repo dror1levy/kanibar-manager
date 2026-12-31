@@ -228,6 +228,7 @@ Asked by the owner on 2026-12-31. The rules are in `month.js`, the screen in `mo
 - **Only what was worked:** the hours in the wages (`pay.work`, and the copies in `pay.paid`), never the shift schedule of the
   employees' app read directly (owner, 2026-12-31: it was not in use yet). A day with no hours there is empty. Hours of several days together are listed
   under the calendar, since no one day is known for them.
+- **Times** (owner, 2026-12-31): under each name, from when to when; only the number of hours when no times were written, with ≈ while they are half of two days' total, to be checked.
 - **Roles:** the employee's role in the settings (linked in the wages, or the only one of the same name), unless the wages
   have one (`pay.people[id].role`), which the tab asks for when there is none.
 - **Colours:** everyone has their own, given once and kept (`pay.colors`: person → number, `.cal-c0` to `.cal-c9`).

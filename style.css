@@ -1006,7 +1006,10 @@ table.staff select, .staff-add select { width: auto; min-height: 40px; }
 .cal-day.today .cal-n { background: var(--accent); color: #fff; border-radius: 11px; padding: 0 6px; }
 .cal-role { font-size: 11px; line-height: 14px; color: var(--muted); }
 .cal-who { display: inline-block; border-radius: 6px; padding: 0 7px; font-size: 14px; font-weight: 600; line-height: 22px; }
-.cal-day .cal-who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-name { display: block; }
+.cal-day .cal-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-time { display: block; font-size: 12px; font-weight: 400; line-height: 16px; padding-bottom: 2px; font-variant-numeric: tabular-nums; }
+.cal-time + .cal-time { border-top: 1px solid rgba(0,0,0,.15); padding-top: 2px; }
 .cal-tab .item { align-items: center; }
 .cal-pick { display: flex; gap: 8px; }
 .cal-pick button { min-height: 44px; }
@@ -1019,4 +1022,5 @@ table.staff select, .staff-add select { width: auto; min-height: 40px; }
   .cal-role { font-size: 10px; line-height: 12px; text-align: center; }
   .cal-day .cal-who { font-size: 12px; line-height: 18px; padding: 0 2px; text-align: center; border-radius: 4px; }
   .cal-dow { font-size: 12px; }
+  .cal-time { font-size: 11px; line-height: 13px; }
 }
