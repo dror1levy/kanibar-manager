@@ -1,5 +1,5 @@
 // The rules of the wages tab, with invented people and sums: deno test tests/
-import { byDay, clashes, emptyPay, firstWeek, hoursOf, ledger, payable, payDaily, payments, rateOn, standing, sundayOf, takeShifts, tipsIn, typedNumber, unpaid } from '../pay.js';
+import { byDay, clashes, emptyPay, firstWeek, hoursOf, inMonth, ledger, otherMonths, payable, payDaily, payments, rateOn, standing, sundayOf, takeShifts, tipsIn, typedNumber, unpaid } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 const TODAY = '2026-03-20'; // a Friday
@@ -173,4 +173,17 @@ Deno.test('tips of a day are owed beside its hours, and are paid with it', () =>
   const none = one('2026-03-15', '2026-03-16'); none.people.a.rates = {}; none.work.w15.tips = 40;
   pays(none, 'p', '2026-03-17', 680, ['w15', 'w16']);
   same(ledger(none, 'a').map((r) => [r.rate, r.sum]), [[40, 360], [40, 320]]);
+});
+Deno.test('each month stands by itself, and one that is not settled is named in the others', () => {
+  const pay = one('2026-02-20', '2026-03-15'); pay.work.w15.tips = 10;
+  pay.work.f = { person: 'a', date: '2026-02-20', hours: 8 }; delete pay.work.w20;
+  pays(pay, 'p', '2026-03-13', 400, [], { close: true });
+  same([inMonth(pay, 'a', '2026-03').owed, inMonth(pay, 'a', '2026-03').earned, inMonth(pay, 'a', '2026-03').paid], [-70, 330, 400]);
+  same(otherMonths(pay, 'a', '2026-03'), [{ month: '2026-02', owed: 320 }]);
+  // The same payment, said to be for February.
+  pay.paid.p.month = '2026-02';
+  same([inMonth(pay, 'a', '2026-03').owed, otherMonths(pay, 'a', '2026-03')], [330, [{ month: '2026-02', owed: -80 }]]);
+  // Hours of March paid in April are of March; the months together are what is owed in all.
+  pays(pay, 'q', '2026-04-02', 330, ['w15']);
+  same([inMonth(pay, 'a', '2026-03').owed, inMonth(pay, 'a', '2026-03').paid, inMonth(pay, 'a', '2026-04').list.length, standing(pay, 'a', '2026-04-03').owed], [0, 330, 0, -80]);
 });

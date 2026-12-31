@@ -2,7 +2,7 @@
 // and nothing else (owner, 2026-12-31: what was in practice, not the schedule of the employees' app). Pure: no page
 // and no Drive, so tests/month.test.js can run them.
 
-import { payments, plusDays, sundayOf, worth } from './pay.js';
+import { carried, plusDays, sundayOf, worth } from './pay.js';
 
 /** The roles in the order they are shown in a day. 'other': nobody said what they do. */
 export const ROLE_TEXT = { kitchen: 'טבח', service: 'מלצר', manager: 'מנהל', other: 'בלי תפקיד' };
@@ -59,7 +59,7 @@ export const isPaid = (pay, id) => !!lineOf(pay, id);
  * stays, so what is missing or left over goes on to the next payment. Returns by how much what is owed changed by that.
  */
 export function putHours(pay, id, w) {
-  const line = lineOf(pay, id), was = pay.work[id], owed = () => payments(pay, w.person).at(-1)?.after ?? 0, before = owed();
+  const line = lineOf(pay, id), was = pay.work[id], owed = () => carried(pay, w.person), before = owed();
   if (was || !line) pay.work[id] = { ...w, ...(was?.src ? { src: was.src, edited: true } : {}), ...(was?.owed ? { owed: true } : {}), ...(was?.tips ? { tips: was.tips } : {}) };
   if (line) {
     for (const k of ['from', 'to', 'check', 'role']) delete line[k];

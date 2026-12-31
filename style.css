@@ -1015,6 +1015,8 @@ table.staff select, .staff-add select { width: auto; min-height: 40px; }
 /* The calendar tab: the month in squares, everyone who worked in a colour of their own (owner, 2026-12-31) */
 .cal-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .cal-bar h2 { font-size: 20px; margin: 0; }
+.pay-row .pay-others { grid-column: 1 / -1; }
+.card.pay-others { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .cal-bar button { min-width: 44px; min-height: 44px; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 14px; }
 .cal-dow { background: #faf9f6; color: var(--muted); font-size: 13px; font-weight: 600; text-align: center; padding: 6px 0; }

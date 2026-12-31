@@ -215,13 +215,17 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
   screen says they are automatic and need checking, until the day is saved by hand. A payment keeps the mark in its copy.
 - **Rates** (`rates`: date → ₪ an hour from that date): hours × rate and nothing more. No overtime, breaks, travel or tax.
 - **A payment** (`pay.paid`) covers the hours ticked and keeps a copy of them with their rate (`lines`), so later changes
-  never alter it. With no hours it is an advance, or, with `close`, wages whose hours were not written down (only the name differs: both are taken off what is owed, so the sum at the top of an employee's page is what is due after every payment listed below it; owner, 2026-12-31). Paid less or more than due: the rest carries to the next payment, or, by
+  never alter it. With no hours it is an advance, or, with `close`, wages whose hours were not written down (only the name differs: both are taken off what is owed, so the sum at the top of an employee's page is what is due after every payment listed below it; owner, 2026-12-31). Paid less or more than due: the rest carries to the next payment of that month, or, by
   the owner's choice, is closed (`close`). Hours with no rate: the sum is typed, and the balance stays as it was.
 - **The table** (owner, 2026-12-28; `ledger`): a row for each day of work: its date and time, hours, rate, sum, when it was paid and
   who paid (`by`, free text). What is not known shows as "—". The rows of a payment add up to it; what was paid beside its hours is a row of its own. Each employee's page has
   their own, by the day of work with the last first (`byDay`; owner, 2026-12-31), and the sub-tab "כל התשלומים" has everyone's together by the day paid, with a total for each month.
 - **Who left** (`gone`, "כבר לא עובד" in their details): their hours and payments stay, here and in the calendar. They are not offered for new
   shifts, and stay in the list while they are owed anything.
+- **By month** (owner, 2026-12-31): the list and each employee's page show one month (`ui.payMonth`, `inMonth`), its hours, tips, payments
+  and what is due for it; nothing passes from month to month by itself. A payment is of the month of the hours it covered (`monthOfPayment`);
+  with none, of the month chosen on it (`month`), otherwise the one it was paid in. Months that are not settled show on a line of their own
+  (`otherMonths`). "כל התשלומים" stays by the day paid.
 - **A switch on each unpaid day** (owner, 2026-12-31): one press writes a payment of that day's full worth, dated today, with no
   method or payer (filled in its edit form); pressed again it is removed. The day stays in the list until the page is left.
   With no rate the payment form opens for that day, for its sum.
