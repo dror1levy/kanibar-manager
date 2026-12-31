@@ -116,6 +116,8 @@ export function payDaily(pay, today) {
   }
   return changed;
 }
+/** The rows of an employee's page: by the day of work, the last first (owner, 2026-12-31); one with no day goes by the day it was paid. */
+export const byDay = (rows) => [...rows].sort((a, b) => (b.date ?? b.paidOn).localeCompare(a.date ?? a.paidOn) || !b.date - !a.date || (b.from ?? '').localeCompare(a.from ?? ''));
 /** Where a person stands today: unpaid hours, what is owed (null: no rate), the last payment, and whether it is time to pay. */
 export function standing(pay, pid, today) {
   const lines = unpaid(pay, pid), list = payments(pay, pid), carry = list.at(-1)?.after ?? 0, value = worth(lines);

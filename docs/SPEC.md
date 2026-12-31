@@ -219,7 +219,7 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
   the owner's choice, is closed (`close`). Hours with no rate: the sum is typed, and nothing carries.
 - **The table** (owner, 2026-12-28; `ledger`): a row for each day of work: its date and time, hours, rate, sum, when it was paid and
   who paid (`by`, free text). What is not known shows as "—". The rows of a payment add up to it; what was paid beside its hours is a row of its own. Each employee's page has
-  their own, and the sub-tab "כל התשלומים" has everyone's together by the day paid, with a total for each month.
+  their own, by the day of work with the last first (`byDay`; owner, 2026-12-31), and the sub-tab "כל התשלומים" has everyone's together by the day paid, with a total for each month.
 - **Who left** (`gone`, "כבר לא עובד" in their details): their hours and payments stay, here and in the calendar. They are not offered for new
   shifts, and stay in the list while they are owed anything.
 - **A switch on each unpaid day** (owner, 2026-12-31): one press writes a payment of that day's full worth, dated today, with no

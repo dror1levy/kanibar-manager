@@ -3,7 +3,7 @@
 // rules are in pay.js.
 
 import { fmtDate, fmtQty, fold, h, money, sha256, uid } from './dom.js';
-import { clashes, daysBetween, emptyPay, firstWeek, hoursIn, hoursOf, ledger, payable, payDaily, payments, plusDays, rateOn, span, standing, sundayOf, takeShifts, typedNumber, worth } from './pay.js';
+import { byDay, clashes, daysBetween, emptyPay, firstWeek, hoursIn, hoursOf, ledger, payable, payDaily, payments, plusDays, rateOn, span, standing, sundayOf, takeShifts, typedNumber, worth } from './pay.js';
 import { call } from './staffadmin.js';
 import { data, note, render, tokenFresh, ui } from './state.js';
 import { save } from './store.js';
@@ -161,7 +161,7 @@ function personPage(id, p) {
         h('button', { class: 'primary', onclick: () => open({ kind: 'pay', date: now, amount: null, how: list.find((x) => x.how && !x.auto)?.how ?? HOW[0], by: list.find((x) => x.by && !x.auto)?.by ?? '', note: '', close: false, off: [] }) }, 'רישום תשלום'),
         h('button', { onclick: () => open({ kind: 'work', date: now, end: '', from: '', to: '', hours: '' }) }, '＋ הוספת שעות'), p.staff ? shiftsState() : null)),
     h('h2', { class: 'pay-title' }, 'תשלומים'),
-    list.length ? h('div', { class: 'card' }, paidTable(ledger(pay(), id))) : h('p', { class: 'muted' }, 'עוד לא נרשם תשלום.'),
+    list.length ? h('div', { class: 'card' }, paidTable(byDay(ledger(pay(), id)))) : h('p', { class: 'muted' }, 'עוד לא נרשם תשלום.'),
   ];
 }
 /** Hours that are a guess: a total of two days divided between them by itself (owner, 2026-12-31). Saving the day's hours takes it off. */
