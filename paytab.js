@@ -165,7 +165,9 @@ function personPage(id, p) {
       h('div', {}, h('h2', {}, p.name), h('div', { class: 'muted small' }, [rate == null ? 'אין תעריף' : `${money(rate)} לשעה`, 'תשלום ' + (EVERY.find(([n]) => n === (p.every ?? 0))?.[1] ?? ''), p.staff ? 'שעות מסידור המשמרות' : 'שעות ביד'].join(' · ')),
         h('button', { class: 'link small', onclick: () => open({ kind: 'person', id, name: p.name, every: String(p.every ?? 0), rate: rate == null ? '' : String(rate), rateFrom: now, since: p.since, tillFrom: p.every === 1 ? p.tillFrom ?? '' : now, staff: p.staff ?? '' }) }, 'עריכת פרטים')),
       h('div', { class: 'pay-total' }, h('div', { class: 'muted small' }, s.owed != null && s.owed < 0 ? 'שולם מעבר לשעות שרשומות' : `מגיע על ${MONTHS_FULL[+month.slice(5) - 1]}`), h('div', { class: 'stat-v' }, s.owed == null ? '—' : money(Math.abs(s.owed))),
-        s.earned != null && s.list.length ? h('div', { class: 'muted small' }, `${money(s.earned)} על העבודה, פחות ${money(s.paid)} ששולמו`) : null,
+        p.settled?.[month] != null ? h('div', { class: 'muted small' }, 'סימנת שלא מגיע כלום. ', h('button', { class: 'link small', onclick: () => { delete own().people[id].settled[month]; keep(); } }, 'ביטול'))
+          : s.owed && !f ? h('button', { class: 'link small', title: 'השעות והתשלומים נשארים כמו שהם', onclick: () => { const w = own().people[id]; w.settled = { ...w.settled, [month]: s.owed }; keep(); } }, 'לסמן שלא מגיע כלום') : null,
+        p.settled?.[month] == null && s.earned != null && s.list.length ? h('div', { class: 'muted small' }, `${money(s.earned)} על העבודה, פחות ${money(s.paid)} ששולמו`) : null,
         s.owed != null && tipsIn(s.lines) ? h('div', { class: 'muted small' }, `מזה טיפים ${money(tipsIn(s.lines))}`) : null,
         s.late ? h('span', { class: 'badge pay-late' }, 'הגיע הזמן לשלם') : null)),
     others.length ? h('div', { class: 'card pay-others' }, h('strong', {}, 'חודשים אחרים'), others.map((x) => h('button', { class: 'link', onclick: () => toMonth(x.month) }, `${monthName(x.month)}: ${stands(x.owed)}`))) : null,
@@ -254,7 +256,7 @@ function payForm(id, lines) {
     if (!ticked.length && !amount) return missing('צריך לסמן שעות או לכתוב סכום.');
     if (!f.date) return missing('צריך לבחור תאריך.');
     const p = own();
-    p.paid[f.id ?? uid()] = { person: id, date: f.date, at: p.paid[f.id]?.at ?? Date.now(), amount, how: f.how, ...(f.by?.trim() ? { by: f.by.trim() } : {}), ...(f.note.trim() ? { note: f.note.trim() } : {}), ...(f.close && gap ? { close: true } : {}), ...(ticked.length ? {} : { month }),
+    p.paid[f.id ?? uid()] = { person: id, date: f.date, at: p.paid[f.id]?.at ?? Date.now(), amount, how: f.how, ...(f.by?.trim() ? { by: f.by.trim() } : {}), ...(f.note.trim() ? { note: f.note.trim() } : {}), ...(f.close && (gap || !ticked.length) ? { close: true } : {}), ...(ticked.length ? {} : { month }),
       lines: ticked.map(copyOf) };
     ui.payForm = null;
     keep();

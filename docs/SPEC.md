@@ -226,6 +226,8 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
   and what is due for it; nothing passes from month to month by itself. A payment is of the month of the hours it covered (`monthOfPayment`);
   with none, of the month chosen on it (`month`), otherwise the one it was paid in. Months that are not settled show on a line of their own
   (`otherMonths`). "כל התשלומים" stays by the day paid.
+- **Nothing is due** (owner, 2026-12-31): a press on an employee's page writes off what a month shows, either way (`settled`), and
+  leaves its hours and payments as they are. Hours or payments added later count from there.
 - **A switch on each unpaid day** (owner, 2026-12-31): one press writes a payment of that day's full worth, dated today, with no
   method or payer (filled in its edit form); pressed again it is removed. The day stays in the list until the page is left.
   With no rate the payment form opens for that day, for its sum.

@@ -1,5 +1,5 @@
 // The rules of the wages tab, with invented people and sums: deno test tests/
-import { byDay, clashes, emptyPay, firstWeek, hoursOf, inMonth, ledger, otherMonths, payable, payDaily, payments, rateOn, standing, sundayOf, takeShifts, tipsIn, typedNumber, unpaid } from '../pay.js';
+import { byDay, carried, clashes, emptyPay, firstWeek, hoursOf, inMonth, ledger, otherMonths, payable, payDaily, payments, rateOn, standing, sundayOf, takeShifts, tipsIn, typedNumber, unpaid } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 const TODAY = '2026-03-20'; // a Friday
@@ -186,4 +186,15 @@ Deno.test('each month stands by itself, and one that is not settled is named in 
   // Hours of March paid in April are of March; the months together are what is owed in all.
   pays(pay, 'q', '2026-04-02', 330, ['w15']);
   same([inMonth(pay, 'a', '2026-03').owed, inMonth(pay, 'a', '2026-03').paid, inMonth(pay, 'a', '2026-04').list.length, standing(pay, 'a', '2026-04-03').owed], [0, 330, 0, -80]);
+});
+Deno.test('a month said to have nothing due shows nothing, and what comes later still counts', () => {
+  const pay = one('2026-03-15');
+  pays(pay, 'p', '2026-03-13', 400, [], { close: true }); pays(pay, 'q', '2026-03-16', 320, ['w15']);
+  pay.people.a.settled = { '2026-03': inMonth(pay, 'a', '2026-03').owed };
+  same([pay.people.a.settled['2026-03'], inMonth(pay, 'a', '2026-03').owed, standing(pay, 'a', TODAY).owed, otherMonths(pay, 'a', '2026-04')], [-400, 0, 0, []]);
+  pay.work.n = { person: 'a', date: '2026-03-18', hours: 2 };
+  same(inMonth(pay, 'a', '2026-03').owed, 80);
+  // Owed, and with no payment at all.
+  const b = one('2026-03-15'); b.people.a.settled = { '2026-03': 320 };
+  same([inMonth(b, 'a', '2026-03').owed, carried(b, 'a')], [0, -320]);
 });
