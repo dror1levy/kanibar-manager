@@ -107,16 +107,44 @@ export function readReport(rows) {
 }
 
 /**
+ * The combos sold through the delivery apps. The POS keeps them all as one system item, and the report gives the whole
+ * line the name of one of them ("פריט מערכת)Combo שניצלונים(" ×40, of which 10 were schnitzels): the name says nothing
+ * about the rest. So the line is counted by the owner's split of it (report.comboSplit, line's key → { kind: count }),
+ * and what is not split is not counted. A line of one is what its name says.
+ */
+export const DELIVERY_COMBOS = {
+  schnitzel: { label: 'קומבו שניצלונים', hint: 'קילו חזה עוף', as: 'combo שניצלונים' },
+  single: { label: 'קומבו יחיד', hint: 'המבורגר אחד', as: 'combo יחיד' },
+  pair: { label: 'קומבו זוגי', hint: '2 המבורגרים', as: 'combo זוגי' },
+  triple: { label: 'קומבו משולש', hint: '3 המבורגרים', as: 'combo משולש' },
+  minis: { label: 'קומבו 6 מיניס', hint: '6 קציצות 90 גרם', as: '6 מיני בורגרים' },
+};
+export const isMergedCombos = (it) => it.qty > 1 && /^פריט מערכת.*(combo|קומבו)/.test(dishKey(it.name));
+
+/** A merged line and its split → the parts to count, and how many are left with no kind (below 0: split into too many). */
+export function splitCombos(it, split = {}) {
+  const parts = Object.entries(DELIVERY_COMBOS).filter(([k]) => split[k] > 0)
+    .map(([k, c]) => ({ name: `${c.label} (משלוחים)`, cats: it.cats, combo: false, cancelled: 0, qty: split[k], as: c.as }));
+  return { parts, left: it.qty - parts.reduce((s, p) => s + p.qty, 0) };
+}
+
+/**
  * What the report sold, in meat. Every line with its rule and kilos; the totals; the lines with meat but no weight,
  * and the dishes the rules do not know (each needs the owner to say what meat it holds and how much).
  */
 export function meatSold(report, own = {}) {
   const lines = [];
   const t = { p90: 0, p220: 0, p330: 0, pOther: 0, burgerKg: 0, lambKg: 0, beefKg: 0, chickenKg: 0 };
-  const noWeight = [], unknown = [];
-  for (const it of report.items) {
+  const noWeight = [], unknown = [], merged = [];
+  const items = report.items.flatMap((it) => {
+    if (!isMergedCombos(it)) return [it];
+    const { parts, left } = splitCombos(it, report.comboSplit?.[dishKey(it.name)]);
+    merged.push({ name: it.name, qty: it.qty, left });
+    return parts;
+  });
+  for (const it of items) {
     if (!it.qty || IGNORED.test(dishKey(it.name))) continue;
-    const r = dishRule(it.name, it.cats, own);
+    const r = it.as ? dishRule(it.as) : dishRule(it.name, it.cats, own);
     const kg = r.perDish ? (r.perDish * it.qty) / 1000 : 0;
     const line = { ...it, ...r, kg };
     lines.push(line);
@@ -135,7 +163,7 @@ export function meatSold(report, own = {}) {
   // A check: the burgers listed as a combo's items (in the restaurant's combos) are as many as those combos' patties.
   const parts = lines.filter((l) => l.skip).reduce((s, l) => s + l.qty, 0);
   const inCombos = lines.filter((l) => l.combo && l.burger).reduce((s, l) => s + l.n * l.qty, 0);
-  return { lines, totals: t, noWeight, unknown, comboCheck: parts || inCombos ? { parts, inCombos } : null };
+  return { lines, totals: t, noWeight, unknown, merged, comboCheck: parts || inCombos ? { parts, inCombos } : null };
 }
 
 export const BUNS = { mini: 'לחמניות מיני', large: 'לחמניות גדולות', ciabatta: "ג'בטה", none: 'לא נספר' };
