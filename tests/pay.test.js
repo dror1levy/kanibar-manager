@@ -1,5 +1,5 @@
 // The rules of the wages tab, with invented people and sums: deno test tests/
-import { clashes, emptyPay, firstWeek, hoursOf, ledger, payable, payments, rateOn, standing, sums, sundayOf, takeShifts, typedNumber, unpaid } from '../pay.js';
+import { clashes, emptyPay, firstWeek, hoursOf, ledger, payable, payments, rateOn, standing, sundayOf, takeShifts, typedNumber, unpaid } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 const TODAY = '2026-03-20'; // a Friday
@@ -128,13 +128,7 @@ Deno.test('a day that is half of two days\' total stays marked, unpaid and paid'
   pays(pay, 'p', '2026-03-17', 640, ['w15', 'w16']);
   same(ledger(pay, 'a').map((r) => r.check ?? null), ['half', null]);
 });
-Deno.test('a rate for a day: hours do not matter, two shifts of one day are paid once, also in two payments', () => {
-  const pay = one('2026-03-15', '2026-03-16', '2026-03-17'); pay.people.a.rates['2026-03-16'] = 300; pay.people.a.daily = { '2026-03-16': true };
-  pay.work.x16 = { person: 'a', date: '2026-03-16', hours: 3 };
-  same(sums(unpaid(pay, 'a')), [320, 300, 0, 300]);
-  same(standing(pay, 'a', TODAY).owed, 920);
-  pays(pay, 'p', '2026-03-16', 620, ['w15', 'w16']);
-  same([sums(unpaid(pay, 'a')), standing(pay, 'a', TODAY).owed], [[0, 300], 300]);
-  same(ledger(pay, 'a').map((r) => [r.rate, r.daily, r.sum]), [[40, false, 320], [300, true, 300]]);
-  same(sums([{ date: '2026-03-01', end: '2026-03-03', hours: 20, rate: 300, daily: true }]), [900]);
+Deno.test('paid every day: time to pay from the day after the oldest unpaid one', () => {
+  const pay = one('2026-03-19'); pay.people.a.every = 1;
+  same([standing(pay, 'a', '2026-03-19').late, standing(pay, 'a', TODAY).late], [false, true]);
 });

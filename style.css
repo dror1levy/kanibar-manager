@@ -980,8 +980,7 @@ table.staff select, .staff-add select { width: auto; min-height: 40px; }
 .pay-ledger .link { padding-inline: 0; }
 .led-month td { font-weight: 700; background: #faf9f6; }
 .pay:has(.pay-ledger) { max-width: 980px; }
-.pay-lines .num, .pay-lines bdi, .pay-late { white-space: nowrap; }
-.pay-lines .num.muted { white-space: normal; }
+.pay-lines .num, .pay-late { white-space: nowrap; }
 @media (max-width: 640px) {
   .pay .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .pay .stat { padding: 10px; }
