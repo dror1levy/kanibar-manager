@@ -225,6 +225,9 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
 - **A switch on each unpaid day** (owner, 2026-12-31): one press writes a payment of that day's full worth, dated today, with no
   method or payer (filled in its edit form); pressed again it is removed. The day stays in the list until the page is left.
   With no rate the payment form opens for that day, for its sum.
+- **Tips** (`tips` on the day; owner, 2026-12-31): written in the row of an unpaid day worked as a waiter (`waited`: the shift's own
+  role, otherwise the person's; who is both and has no role on the shift gets the field too). They join what is owed for the day,
+  shown apart from the hours, and are paid with it.
 - **Paid every day** (`every: 1`): each day of work is taken as paid in cash from the till that same day (owner, 2026-12-31).
   `payDaily` writes the payment, marked `auto`, when the tab opens, from `tillFrom` on (none: from the start). Hours with no rate
   stay open. "לא שולם" on it opens the day again for good (`owed`); hours corrected in the calendar change its sum too.

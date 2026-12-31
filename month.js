@@ -45,6 +45,12 @@ export function monthView(pay, roles, month) {
 /** What an employee may be: 'kitchen', 'service', 'both' (asked on every shift), or null when nobody said; a manager's
  *  shifts are asked for too. Set in the calendar, otherwise by the settings' employees ([usual]). */
 export const roleOf = (person, usual) => [person?.role, usual].find((r) => ['kitchen', 'service', 'both'].includes(r)) ?? null;
+/** Whether a line of the wages is a waiter's, who may be owed tips for it: by the shift's own role, otherwise by the
+ *  person's. Who is both and said nothing of that shift may have been one. */
+export function waited(pay, l, person, usual) {
+  const own = pay.work[l.id]?.role ?? l.role;
+  return ROLE_TEXT[own] && own !== 'other' ? own === 'service' : ['service', 'both'].includes(roleOf(person, usual));
+}
 const lineOf = (pay, id) => Object.values(pay.paid).flatMap((p) => p.lines).find((l) => l.id === id);
 export const isPaid = (pay, id) => !!lineOf(pay, id);
 /**
@@ -54,7 +60,7 @@ export const isPaid = (pay, id) => !!lineOf(pay, id);
  */
 export function putHours(pay, id, w) {
   const line = lineOf(pay, id), was = pay.work[id], owed = () => payments(pay, w.person).at(-1)?.after ?? 0, before = owed();
-  if (was || !line) pay.work[id] = { ...w, ...(was?.src ? { src: was.src, edited: true } : {}), ...(was?.owed ? { owed: true } : {}) };
+  if (was || !line) pay.work[id] = { ...w, ...(was?.src ? { src: was.src, edited: true } : {}), ...(was?.owed ? { owed: true } : {}), ...(was?.tips ? { tips: was.tips } : {}) };
   if (line) {
     for (const k of ['from', 'to', 'check', 'role']) delete line[k];
     Object.assign(line, { hours: w.hours, role: w.role }, w.from && w.to ? { from: w.from, to: w.to } : {});

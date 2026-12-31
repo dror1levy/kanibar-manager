@@ -1,5 +1,5 @@
 // The rules of the wages tab, with invented people and sums: deno test tests/
-import { byDay, clashes, emptyPay, firstWeek, hoursOf, ledger, payable, payDaily, payments, rateOn, standing, sundayOf, takeShifts, typedNumber, unpaid } from '../pay.js';
+import { byDay, clashes, emptyPay, firstWeek, hoursOf, ledger, payable, payDaily, payments, rateOn, standing, sundayOf, takeShifts, tipsIn, typedNumber, unpaid } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 const TODAY = '2026-03-20'; // a Friday
@@ -156,4 +156,15 @@ Deno.test('on an employee\'s page the payments go by the day of work, the last f
   const row = (date, paidOn, from) => ({ date, paidOn, from });
   same(byDay([row('2026-03-02', '2026-03-20'), row('2026-03-09', '2026-03-20', '10:00'), row(undefined, '2026-03-05'), row('2026-03-09', '2026-03-09', '18:00'), row('2026-03-05', '2026-03-05')]).map((r) => (r.date ?? 'paid ' + r.paidOn) + (r.from ? ' ' + r.from : '')),
     ['2026-03-09 18:00', '2026-03-09 10:00', 'paid 2026-03-05', '2026-03-05', '2026-03-02']);
+});
+Deno.test('tips of a day are owed beside its hours, and are paid with it', () => {
+  const pay = one('2026-03-15', '2026-03-16'); pay.work.w15.tips = 55.5;
+  same([standing(pay, 'a', TODAY).owed, tipsIn(unpaid(pay, 'a'))], [695.5, 55.5]);
+  pays(pay, 'p', '2026-03-17', 375.5, ['w15']);
+  same(ledger(pay, 'a').map((r) => [r.kind, r.sum, r.tips]), [['work', 375.5, 55.5]]);
+  same(standing(pay, 'a', TODAY).owed, 320);
+  // With no rate the sum less the tips is divided by the hours.
+  const none = one('2026-03-15', '2026-03-16'); none.people.a.rates = {}; none.work.w15.tips = 40;
+  pays(none, 'p', '2026-03-17', 680, ['w15', 'w16']);
+  same(ledger(none, 'a').map((r) => [r.rate, r.sum]), [[40, 360], [40, 320]]);
 });

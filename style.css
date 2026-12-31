@@ -970,6 +970,12 @@ table.staff select, .staff-add select { width: auto; min-height: 40px; }
 .pay-switch[aria-checked=true] { color: var(--ok); }
 .pay-switch[aria-checked=true] i { background: var(--ok); }
 .pay-switch[aria-checked=true] i::after { inset-inline-start: 19px; }
+.pay-lines tr:has(+ .pay-tips) td { border-bottom: 0; padding-bottom: 2px; }
+.pay-tips td { padding-top: 0; }
+.pay-tips td > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 14px; }
+.pay-tips label { display: inline-flex; align-items: center; gap: 8px; }
+.pay-lines .pay-tips label input { width: 110px; min-width: 0; max-width: 110px; padding: 6px 10px; }
+.pay-lines bdi { white-space: nowrap; }
 .pay-tick { width: 36px; }
 .pay-tick input { width: 20px; height: 20px; display: block; }
 .pay-form { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 14px; }
