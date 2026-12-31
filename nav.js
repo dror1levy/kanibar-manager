@@ -1,8 +1,10 @@
 // Moving between the tabs: the tabs, the sub-tabs of the invoices, and the button that says when Drive was last read.
 
 import { renew } from './auth.js';
-import { ASIDE_TABS } from './const.js';
+import { ASIDE_TABS, PEOPLE_TABS } from './const.js';
 import { h } from './dom.js';
+import { waitingForMe } from './people.js';
+import { freshSummaries } from './peoplesync.js';
 import { data, note, onPhone, render, tokenFresh, ui } from './state.js';
 import { loadDrive } from './store.js';
 
@@ -18,8 +20,10 @@ export function syncState() {
 const waitingCount = (all) => all.filter((i) => i.needsCheck || i.noTaxInvoice || (i.recheck && !i.excluded) || (i.waiting && !i.excluded && !i.dup && !i.early)).length;
 export function navTabs(all) {
   const check = waitingCount(all);
-  return [['summary', 'סיכום לפי קטגוריה'], ['fixed', 'הוצאות קבועות'], ['list', ['חשבוניות', check ? h('span', { class: 'tab-badge', title: 'חשבוניות לבדיקה' }, check) : null]], ['income', 'פלטפורמות'], ['suppliers', 'ספקים'], ['products', 'מוצרים'], ['meat', 'בשר ועוף'], ['people', 'אנשים'], ['pay', 'שכר'], ['month', 'יומן'], ['settings', '⚙ הגדרות']];
+  return [['summary', 'סיכום לפי קטגוריה'], ['fixed', 'הוצאות קבועות'], ['list', ['חשבוניות', check ? h('span', { class: 'tab-badge', title: 'חשבוניות לבדיקה' }, check) : null]], ['income', 'פלטפורמות'], ['suppliers', 'ספקים'], ['products', 'מוצרים'], ['meat', 'בשר ועוף'], ['month', 'אנשים'], ['settings', '⚙ הגדרות']];
 }
+/** Whether the tab [id] of the row is the one shown, by itself or by a part of it. */
+export const tabOn = (id) => ui.tab === id || (id === 'list' && ['check', 'skipped', 'deleted'].includes(ui.tab)) || (id === 'suppliers' && ui.tab === 'grid') || (id === 'month' && PEOPLE_TABS.includes(ui.tab));
 export function goTab(id, all) {
   if (ui.tab !== id) Object.assign(ui, { supProduct: null, supPick: null, supMeasure: null, supSel: null, person: null, personForm: null, payPerson: null, payAll: null, payForm: null, calMonth: null, calDay: null, calForm: null });
   // Into the invoices tab from outside it: "לבדיקה" when anything waits there, otherwise "טופלו".
@@ -27,6 +31,13 @@ export function goTab(id, all) {
   ui.tab = id === 'list' && (inside ? onPhone() : waitingCount(all)) ? (inside ? ui.tab : 'check') : id;
 }
 
+/** The parts of the people tab (owner, 2026-12-31, picked from two mockups). */
+export function peopleTabs(all) {
+  freshSummaries();
+  const n = waitingForMe();
+  const tab = (id, label, ...more) => h('button', { class: ui.tab === id ? 'on' : '', onclick: () => { Object.assign(ui, { person: null, personOrder: null, payPerson: null, payForm: null }); goTab(id, all); render(); scrollTo(0, 0); } }, label, ...more);
+  return h('div', { class: 'sub-tabs', role: 'tablist' }, tab('month', 'יומן'), tab('pay', 'שכר'), tab('people', 'הודעות ומשימות', n ? h('span', { class: 'tab-badge', title: 'דברים שמחכים לך' }, n) : null));
+}
 // All the invoices: the ones done (first, the default) and the ones to check, two tabs inside it.
 export function subTabs(all) {
   const n = waitingCount(all);

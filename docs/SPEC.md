@@ -16,9 +16,10 @@ work is in the modules it loads, and the table in `README.md` says which file ho
 | ספקים | One supplier: purchases, deliveries, delivery notes and how they match the monthly invoice, every order, and its products |
 | מוצרים | Every supplier's products together, merged by the owner's names: a comparison of chosen products (quantity and price over time), then the products table. A click on a product shows it alone, in the same place |
 | בשר ועוף | A POS items report (דוח פריטים, xlsx) uploaded here, turned into kilos sold by the owner's grams per dish (`meat.js`), against the kilos bought in the same dates. See Meat below |
-| אנשים | What the WhatsApp chats with the people the owner adds (employee, supplier, partner, other) ask for: his to do, waiting for them, updates; orders as lists to tick; a page for each person with the owner's own notes. See People below |
-| שכר | Wages: what each employee is owed, the hours not paid yet, and every payment with the hours it covered. See Wages below |
-| יומן | A month as a calendar: who worked each day, by role. See Calendar below |
+| אנשים | One tab of three parts (owner, 2026-12-31): the calendar (יומן, shown first), the wages (שכר), and messages and tasks (הודעות ומשימות), the three rows below |
+| · הודעות ומשימות | What the WhatsApp chats with the people the owner adds (employee, supplier, partner, other) ask for: his to do, waiting for them, updates; orders as lists to tick; a page for each person with the owner's own notes. See People below |
+| · שכר | Wages: what each employee is owed, the hours not paid yet, and every payment with the hours it covered. See Wages below |
+| · יומן | A month as a calendar: who worked each day, by role. See Calendar below |
 | לבדיקה | Settings (the business's names and ID numbers, supplier names, agreements) and the documents that need a decision |
 
 **The invoices tab on a phone** (640px and narrower, `onPhone`; styles under `body.ph`): a list instead of the table, grouped by

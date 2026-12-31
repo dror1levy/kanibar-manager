@@ -2,7 +2,7 @@
 // Android app summarizes their chats (People.kt), leaves the groups' names to pick from (role=wa-groups), how its last run went (role=wa-people-run) and leaves a file for each (role=wa-people-summary), and the site shows them.
 
 import { withToken } from './auth.js';
-import { APP, DRIVE, UPLOAD } from './const.js';
+import { APP, DRIVE, PEOPLE_TABS, UPLOAD } from './const.js';
 import { orderOf } from './orders.js';
 import { shownType } from './safe.js';
 import { data, render, tokenFresh, ui } from './state.js';
@@ -81,7 +81,8 @@ export async function loadSummaries() {
 /** Called whenever the tab is drawn: reads when it was not read lately, never with a sign-in that ran out. */
 export function freshSummaries() {
   if (!ui.token || ui.stale || !tokenFresh() || ui.people?.loading || Date.now() - (ui.people?.at ?? 0) < AGAIN) return;
-  loadSummaries().then(() => { if (ui.tab === 'people' && !ui.dragging) render(); });
+  // The number on the part is seen from the others too; not while hours are being typed there.
+  loadSummaries().then(() => { if (PEOPLE_TABS.includes(ui.tab) && !ui.dragging && !ui.payForm && !ui.calForm) render(); });
 }
 /** How the phone's last run went, into ui.waRun: {state: backup/running/retry/done, at, backup, done, of, updated, error, press: how the button's backup went}. */
 async function loadRun() {
