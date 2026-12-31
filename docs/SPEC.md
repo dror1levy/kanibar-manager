@@ -231,6 +231,9 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
 - **A switch on each unpaid day** (owner, 2026-12-31): one press writes a payment of that day's full worth, dated today, with no
   method or payer (filled in its edit form); pressed again it is removed. The day stays in the list until the page is left.
   With no rate the payment form opens for that day, for its sum.
+- **Another pay for one day** (`base` on the day; owner, 2026-12-31): in the row of any unpaid day, a percent of the employee's rate,
+  another sum an hour, or one sum for the day (`rateFor`). Empty goes back to the rate. Tips stay outside it, and a payment keeps
+  the rate it came to.
 - **Tips** (`tips` on the day; owner, 2026-12-31): written in the row of an unpaid day worked as a waiter (`waited`: the shift's own
   role, otherwise the person's; who is both and has no role on the shift gets the field too). They join what is owed for the day,
   shown apart from the hours, and are paid with it.

@@ -974,7 +974,12 @@ table.staff select, .staff-add select { width: auto; min-height: 40px; }
 .pay-tips td { padding-top: 0; }
 .pay-tips td > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 14px; }
 .pay-tips label { display: inline-flex; align-items: center; gap: 8px; }
+.pay-base { display: inline-flex; align-items: center; gap: 8px; }
+.pay-base label { white-space: nowrap; }
+.pay-lines .pay-base input { min-width: 0; max-width: 78px; padding: 6px 10px; }
+.pay-lines .pay-base select { max-width: 112px; padding: 6px 8px; }
 .pay-lines .pay-tips label input { width: 110px; min-width: 0; max-width: 110px; padding: 6px 10px; }
+.pay-lines .pay-by-phone { display: none; }
 .pay-lines bdi { white-space: nowrap; }
 .pay-tick { width: 36px; }
 .pay-tick input { width: 20px; height: 20px; display: block; }
@@ -1002,6 +1007,8 @@ table.staff select, .staff-add select { width: auto; min-height: 40px; }
 }
 @media (max-width: 640px) {
   .pay-lines td { padding: 10px 3px; }
+  .pay-lines .pay-by { display: none; }
+  .pay-lines .pay-by-phone { display: block; }
   .pay-ledger thead { display: none; }
   .pay-ledger, .pay-ledger tbody { display: block; }
   .pay-ledger tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }

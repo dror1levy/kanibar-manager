@@ -84,3 +84,11 @@ Deno.test('tips are a waiter\'s: by the shift, otherwise by the person; and hour
   putHours(pay, 'w', { person: 'a', date: '2026-03-15', role: 'service', hours: 6 });
   same(pay.work.w.tips, 30);
 });
+Deno.test('hours corrected keep a day\'s own pay, and one sum for the day stays that sum', () => {
+  const pay = some(); pay.work.w = { person: 'a', date: '2026-03-15', hours: 8, base: { day: 400 } };
+  putHours(pay, 'w', { person: 'a', date: '2026-03-15', hours: 5 });
+  same(pay.work.w.base, { day: 400 });
+  pay.paid.z = { person: 'a', date: '2026-03-16', at: 1, amount: 400, lines: [{ id: 'w', date: '2026-03-15', hours: 5, rate: 80, base: { day: 400 } }] };
+  putHours(pay, 'w', { person: 'a', date: '2026-03-15', hours: 8 });
+  same(pay.paid.z.lines[0].rate, 50);
+});

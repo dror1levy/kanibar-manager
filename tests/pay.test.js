@@ -1,5 +1,5 @@
 // The rules of the wages tab, with invented people and sums: deno test tests/
-import { byDay, carried, clashes, emptyPay, firstWeek, hoursOf, inMonth, ledger, otherMonths, payable, payDaily, payments, rateOn, standing, sundayOf, takeShifts, tipsIn, typedNumber, unpaid } from '../pay.js';
+import { byDay, carried, clashes, emptyPay, firstWeek, hoursOf, inMonth, ledger, otherMonths, payable, payDaily, payments, rateFor, rateOn, standing, sundayOf, takeShifts, tipsIn, typedNumber, unpaid, worth } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 const TODAY = '2026-03-20'; // a Friday
@@ -197,4 +197,20 @@ Deno.test('a month said to have nothing due shows nothing, and what comes later 
   // Owed, and with no payment at all.
   const b = one('2026-03-15'); b.people.a.settled = { '2026-03': 320 };
   same([inMonth(b, 'a', '2026-03').owed, carried(b, 'a')], [0, -320]);
+});
+Deno.test('a day may be paid by a percent, another rate or one sum, and tips stay outside it', () => {
+  const pay = one('2026-03-15', '2026-03-16', '2026-03-17', '2026-03-18');
+  Object.assign(pay.work.w15, { base: { pct: 150 }, tips: 30 }); pay.work.w16.base = { hour: 55 }; Object.assign(pay.work.w17, { hours: 7.05, base: { day: 400 } });
+  same(unpaid(pay, 'a').map((l) => worth([l])), [510, 440, 400, 320]);
+  pays(pay, 'p', '2026-03-19', 1350, ['w15', 'w16', 'w17']);
+  same([payments(pay, 'a')[0].after, standing(pay, 'a', TODAY).owed, ledger(pay, 'a').map((r) => r.sum)], [0, 320, [510, 440, 400]]);
+  // A later rate changes the percent of what is still unpaid, never what was paid.
+  pay.work.w18.base = { pct: 125 }; pay.people.a.rates['2026-03-18'] = 48;
+  same([payments(pay, 'a')[0].after, standing(pay, 'a', TODAY).owed], [0, 480]);
+  same([rateFor({ hours: 8, base: { pct: 150 } }, null), rateFor({ hours: 8, base: { hour: 50 } }, null), rateFor({ hours: 8, base: { pct: 0 } }, 40)], [null, 50, 0]);
+});
+Deno.test('a day\'s own pay goes with it when it is paid from the till, and its shift comes again', () => {
+  const pay = one('2026-03-15'); pay.people.a.every = 1; pay.work.w15.base = { pct: 125 };
+  payDaily(pay, TODAY);
+  same(Object.values(pay.paid).map((p) => [p.amount, p.lines[0].base]), [[400, { pct: 125 }]]);
 });

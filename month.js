@@ -2,7 +2,7 @@
 // and nothing else (owner, 2026-12-31: what was in practice, not the schedule of the employees' app). Pure: no page
 // and no Drive, so tests/month.test.js can run them.
 
-import { carried, plusDays, sundayOf, worth } from './pay.js';
+import { carried, keptOf, plusDays, rateFor, sundayOf, worth } from './pay.js';
 
 /** The roles in the order they are shown in a day. 'other': nobody said what they do. */
 export const ROLE_TEXT = { kitchen: 'טבח', service: 'מלצר', manager: 'מנהל', other: 'בלי תפקיד' };
@@ -60,10 +60,11 @@ export const isPaid = (pay, id) => !!lineOf(pay, id);
  */
 export function putHours(pay, id, w) {
   const line = lineOf(pay, id), was = pay.work[id], owed = () => carried(pay, w.person), before = owed();
-  if (was || !line) pay.work[id] = { ...w, ...(was?.src ? { src: was.src, edited: true } : {}), ...(was?.owed ? { owed: true } : {}), ...(was?.tips ? { tips: was.tips } : {}) };
+  if (was || !line) pay.work[id] = { ...w, ...(was?.src ? { src: was.src, edited: true } : {}), ...keptOf(was) };
   if (line) {
     for (const k of ['from', 'to', 'check', 'role']) delete line[k];
     Object.assign(line, { hours: w.hours, role: w.role }, w.from && w.to ? { from: w.from, to: w.to } : {});
+    if (line.base?.day != null) line.rate = rateFor(line, line.rate);
     // What was only taken as paid from the till follows the hours.
     const p = Object.values(pay.paid).find((x) => x.lines.includes(line));
     if (p.auto) p.amount = worth(p.lines) ?? p.amount;
