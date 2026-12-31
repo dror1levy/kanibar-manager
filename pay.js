@@ -4,10 +4,12 @@
 // data.pay = {
 //   people: {id: {name, every (days between payments, 0 = not regular), rates: {date: ₪ an hour from that date},
 //                 since (the first day followed), staff (hash of the employees' app key), synced (last week taken), gone,
+//                 tillFrom? (paid every day: from which day it is taken as paid; none: from the start),
 //                 role? ('kitchen', 'service' or 'both'; set in the calendar tab, before the one in the settings)}},
 //   work: {id: {person, date, end?, from?, to?, hours, role? (of these hours), src?: 'shift', edited?, off?,
-//                check? ('half': a guess, half of two days' total; to be checked)}},
-//   paid: {id: {person, date, at, amount, how, by (who paid), note, close, lines: [{id, date, end?, from?, to?, hours, rate}]}},
+//                check? ('half': a guess, half of two days' total; to be checked),
+//                owed? (the owner said this day was not paid from the till)}},
+//   paid: {id: {person, date, at, amount, how, by (who paid), note, close, auto? (payDaily's), lines: [{id, date, end?, from?, to?, hours, rate}]}},
 //   colors: {who: number} (the calendar tab's)
 // }
 // Everything is a map by id, so the merge with Drive (merge3) joins what two devices added. A payment holds a copy of
@@ -78,7 +80,7 @@ export function payments(pay, pid) {
  */
 export function ledger(pay, pid) {
   return payments(pay, pid).reverse().flatMap((p) => {
-    const of = { pay: p.id, person: p.person, paidOn: p.date, by: p.by ?? '', how: p.how, note: p.note ?? '' };
+    const of = { pay: p.id, person: p.person, paidOn: p.date, by: p.by ?? '', how: p.how, note: p.note ?? '', ...(p.auto ? { auto: true } : {}) };
     if (!p.lines.length) return [{ ...of, kind: p.close ? 'none' : 'advance', sum: p.amount }];
     const about = p.due == null ? p.amount / hoursIn(p.lines) : null;
     const rows = [...p.lines].sort(byDate).map((l) => { const rate = about == null ? l.rate : round(about); return { ...of, kind: 'work', date: l.date, end: l.end, from: l.from, to: l.to, hours: l.hours, check: l.check, rate, about: about != null, sum: round(l.hours * (about ?? l.rate)) }; });
@@ -87,6 +89,32 @@ export function ledger(pay, pid) {
     if (gap && about != null) rows.at(-1).sum = round(rows.at(-1).sum + gap);
     return gap && about == null ? [...rows, { ...of, kind: 'gap', sum: gap }] : rows;
   });
+}
+/**
+ * Who is paid every day is taken to have got the money of each day from the till that same day (owner, 2026-12-31): a
+ * payment is written for it, marked `auto`. Not for hours with no rate or of several days together, nor for a day the
+ * owner said was not paid (`owed`). Such a payment gives way to one the owner wrote for the same hours, which another
+ * device may bring. True when something changed.
+ */
+export function payDaily(pay, today) {
+  let changed = false;
+  const byHand = new Set(Object.values(pay.paid).filter((p) => !p.auto).flatMap((p) => p.lines.map((l) => l.id)));
+  for (const [id, p] of Object.entries(pay.paid)) {
+    if (p.auto && p.lines.some((l) => byHand.has(l.id) || pay.work[l.id]?.owed)) { delete pay.paid[id]; changed = true; }
+  }
+  for (const [pid, person] of Object.entries(pay.people)) {
+    if (person.every !== 1) continue;
+    for (const { id, date, end, from, to, hours, rate, role, check, owed } of unpaid(pay, pid)) {
+      if (rate == null || end || owed || date > today || date < (person.tillFrom ?? '')) continue;
+      const key = `t-${pid}-${date}`, line = { id, date, ...(from && to ? { from, to } : {}), hours, rate, ...(role ? { role } : {}), ...(check ? { check } : {}) };
+      // A second shift of the day joins its payment; one the owner has changed stays as it is.
+      const was = pay.paid[key], at = !was || was.auto ? key : `${key}-${id}`, p = pay.paid[at];
+      const lines = [...(p?.lines ?? []), line];
+      pay.paid[at] = { person: pid, date, at: Date.parse(date + 'T12:00:00Z'), amount: worth(lines), how: 'מזומן', by: 'קופה', auto: true, lines };
+      changed = true;
+    }
+  }
+  return changed;
 }
 /** Where a person stands today: unpaid hours, what is owed (null: no rate), the last payment, and whether it is time to pay. */
 export function standing(pay, pid, today) {

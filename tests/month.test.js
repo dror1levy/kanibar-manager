@@ -71,3 +71,9 @@ Deno.test('what an employee may be; hours of who is both have no role until one 
   const view = monthView(pay, { b: 'kitchen' }, '2026-03');
   same([names(view, '2026-03-02'), names(view, '2026-03-03')], [['בית other'], ['בית service']]);
 });
+Deno.test('hours corrected on a day taken as paid from the till change its sum, and nothing is owed', () => {
+  const pay = some(); pay.people.a.rates = { '2026-03-01': 40 };
+  pay.work.w = { person: 'a', date: '2026-03-15', hours: 8 };
+  pay.paid.t = { person: 'a', date: '2026-03-15', at: 1, amount: 320, auto: true, lines: [{ id: 'w', date: '2026-03-15', hours: 8, rate: 40 }] };
+  same([putHours(pay, 'w', { person: 'a', date: '2026-03-15', role: 'service', hours: 6 }), pay.paid.t.amount], [0, 240]);
+});
