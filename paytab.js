@@ -3,7 +3,7 @@
 // rules are in pay.js.
 
 import { fmtDate, fmtQty, fold, h, money, sha256, uid } from './dom.js';
-import { byDay, carried, clashes, daysBetween, emptyPay, firstWeek, hoursIn, inMonth, hoursOf, ledger, monthOfPayment, otherMonths, payable, payDaily, payments, plusDays, rateOn, span, standing, sundayOf, takeShifts, tipsIn, typedNumber, worth } from './pay.js';
+import { byDay, carried, clashes, daysBetween, emptyPay, firstWeek, hoursIn, hoursOf, inMonth, keptOf, ledger, monthOfPayment, otherMonths, payable, payDaily, payments, plusDays, rateOn, span, standing, sundayOf, takeShifts, tipsIn, typedNumber, unpaid, worth } from './pay.js';
 import { call } from './staffadmin.js';
 import { plusMonths, rolesFrom, waited } from './month.js';
 import { data, note, render, tokenFresh, ui } from './state.js';
@@ -22,18 +22,20 @@ const days = (s) => (!s ? '' : s.from === s.to ? short(s.from) : `${short(s.from
 const hoursText = (n) => (n === 1 ? 'שעה' : `${fmtQty(n)} שעות`);
 const covers = (lines) => (lines.length ? `${hoursText(hoursIn(lines))}, ${days(span(lines))}` : '');
 const signed = (n) => (n < 0 ? 'שולם מראש ' + money(-n) : money(n));
-const go = (id) => { quick.clear(); typedTips.clear(); Object.assign(ui, { payPerson: id, payForm: null }); render(); scrollTo(0, 0); };
+const go = (id) => { quick.clear(); typedTips.clear(); typedBase.clear(); Object.assign(ui, { payPerson: id, payForm: null }); render(); scrollTo(0, 0); };
 /** The days switched to paid on this page, line → payment: they stay in the list until it is left, to be switched back. */
 const quick = new Map();
 /** Tips typed and not kept yet, or not a number: line → text. */
 const typedTips = new Map();
+/** The same for a day's own pay: line → {text, unit}. */
+const typedBase = new Map();
 /** The copy of a line that a payment keeps. */
-const copyOf = (l) => ({ id: l.id, date: l.date, ...(l.end ? { end: l.end } : {}), ...(l.from && l.to ? { from: l.from, to: l.to } : {}), hours: l.hours, rate: l.rate ?? null, ...(l.role ? { role: l.role } : {}), ...(l.check ? { check: l.check } : {}), ...(l.tips ? { tips: l.tips } : {}) });
+const copyOf = (l) => ({ id: l.id, date: l.date, ...(l.end ? { end: l.end } : {}), ...(l.from && l.to ? { from: l.from, to: l.to } : {}), hours: l.hours, rate: l.rate ?? null, ...(l.role ? { role: l.role } : {}), ...(l.check ? { check: l.check } : {}), ...(l.tips ? { tips: l.tips } : {}), ...(l.base ? { base: l.base } : {}) });
 const open = (form) => { ui.payForm = form; render(); };
 /** The month on the screen (owner, 2026-12-31: the reports are by month), and its bar. */
 const shownMonth = () => ui.payMonth ?? today().slice(0, 7);
 const monthName = (m) => `${MONTHS_FULL[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
-const toMonth = (m) => { quick.clear(); typedTips.clear(); Object.assign(ui, { payMonth: m, payForm: null }); render(); };
+const toMonth = (m) => { quick.clear(); typedTips.clear(); typedBase.clear(); Object.assign(ui, { payMonth: m, payForm: null }); render(); };
 function monthBar() {
   const m = shownMonth();
   return h('div', { class: 'cal-bar' }, h('button', { 'aria-label': 'החודש הקודם', onclick: () => toMonth(plusMonths(m, -1)) }, '→'), h('h2', {}, monthName(m)),
@@ -143,7 +145,7 @@ function paidTable(rows, names) {
       names ? cell('עובד', h('button', { class: 'link', onclick: () => go(r.person) }, pay().people[r.person]?.name ?? '')) : null,
       cell('תאריך עבודה', r.kind === 'work' ? [lineDays(r), guessed(r)] : h('span', { class: 'muted' }, KIND[r.kind]), { class: 'pay-day' }),
       cell('שעות', r.from && r.to ? lineTimes(r) : null), cell('סה"כ שעות', r.hours == null ? null : fmtQty(r.hours)),
-      cell('לשעה', r.rate == null ? null : [r.about ? h('span', { title: 'הסכום חלקי השעות' }, '≈ ') : null, money(r.rate)]),
+      cell('לשעה', r.rate == null ? null : [r.about ? h('span', { title: 'הסכום חלקי השעות' }, '≈ ') : null, money(r.rate), r.base ? h('div', { class: 'muted small' }, baseText(r.base)) : null]),
       cell('סה"כ תשלום', [h('strong', {}, h('bdi', { dir: 'ltr' }, r.sum < 0 ? '-' + money(-r.sum) : money(r.sum))), r.tips ? h('div', { class: 'muted small' }, `מזה טיפים ${money(r.tips)}`) : null]),
       cell('שולם ב', [short(r.paidOn), h('span', { class: 'muted small' }, ` ${r.how}`), r.auto ? h('div', { class: 'muted small', title: 'עובד שמקבל כל יום, אז היום נחשב ששולם מהקופה. אם לא שולם: עריכה, ואז לא שולם' }, 'נרשם אוטומטית') : null]), cell('מי שילם', r.by || null),
       h('td', { class: 'pay-edit' }, h('button', { class: 'link small', title: r.note || null, onclick: () => editPayment(r.person, r.pay) }, 'עריכה')))]))));
@@ -189,8 +191,9 @@ const guessed = (l) => (l.check ? h('div', {}, h('span', { class: 'badge pay-lat
 function switchPaid(l, person) {
   const p = own(), was = quick.get(l.id);
   if (!was && typedTips.has(l.id)) return note('הטיפים צריכים להיות מספר.');
-  // Tips written a moment ago, before the page was drawn anew.
-  if (!was) { l = { ...l }; delete l.tips; if (p.work[l.id]?.tips) l.tips = p.work[l.id].tips; }
+  if (!was && typedBase.get(l.id)?.text) return note('שכר הבסיס צריך להיות מספר.');
+  // As it is now: its tips or pay may have been written a moment ago, before the page was drawn anew.
+  if (!was) l = unpaid(p, person).find((x) => x.id === l.id) ?? l;
   if (was) { delete p.paid[was]; quick.delete(l.id); return keep(); }
   if (l.rate == null) return open({ kind: 'pay', month: l.date.slice(0, 7), date: today(), amount: null, how: '', by: '', note: '', close: false, off: payable(p, person).filter((x) => x.id !== l.id).map((x) => x.id) });
   const id = uid();
@@ -198,37 +201,63 @@ function switchPaid(l, person) {
   quick.set(l.id, id);
   keep();
 }
+/** A day's own pay in place of the employee's rate (owner, 2026-12-31: a percent or a sum), its units and how it reads. */
+const UNITS = [['pct', '% מהשכר'], ['hour', '₪ לשעה'], ['day', '₪ ליום']];
+const baseText = (b) => (b.pct != null ? `${fmtQty(b.pct)}% מהשכר` : b.hour != null ? 'שכר מיוחד' : `${money(b.day)} ליום`);
+/** The fields in the rows of the unpaid days. What is written in one is kept when it is left, and the page drawn anew a moment
+ *  later: at once, the press that left it (on the switch beside it, say) would be lost with the old page. While the next
+ *  field is in use the sums wait until that one is left. */
+let stale = false;
+const later = () => setTimeout(() => { if (stale && !document.activeElement?.closest('.pay-tips')) { stale = false; render(); } }, 250);
+const kept = () => { stale = true; save(); later(); };
+const inRow = (id, label, l, value, placeholder, store) => h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id: `${id}-${l.id}`, 'aria-label': `${label}, ${lineDays(l)}`, placeholder, value, onfocus: (e) => e.target.select(), onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); }, onchange: store, onblur: later });
+const wrong = () => h('span', { class: 'pay-error', role: 'alert' }, 'צריך לכתוב מספר');
 /** The tips of a waiter's day, written in its row (owner, 2026-12-31): they join what is owed for the day and are paid with it. */
-function tipsRow(l, f, person, paid) {
-  const usual = rolesFrom({ [person]: pay().people[person] }, staff.list ?? [])[person];
-  if (!l.tips && !waited(pay(), l, pay().people[person], usual)) return null;
-  const all = l.tips && l.rate != null ? h('span', { class: 'muted' }, `סה"כ ליום ${money(worth([l]))}`) : null;
-  if (f || paid) return l.tips ? h('tr', { class: 'pay-tips' + (paid ? ' paid' : f.off.includes(l.id) ? ' dim' : ' on') }, h('td', { colspan: 6 }, h('div', {}, `טיפים ${money(l.tips)}`, all))) : null;
+function tipsField(l) {
   const store = (e) => {
     const text = e.target.value.trim(), n = text ? typedNumber(text) : 0, w = own().work[l.id];
     if (n == null || !w) { typedTips.set(l.id, text); return render(); }
     typedTips.delete(l.id);
     if (n) w.tips = n; else delete w.tips;
-    save();
-    // Later: the press that left the field, on the switch beside it say, would be lost with the old page.
-    // Not while the next day's tips are being typed: the sums wait until that field is left.
-    setTimeout(() => { if (!document.activeElement?.closest('.pay-tips')) render(); }, 250);
+    kept();
   };
-  return h('tr', { class: 'pay-tips' }, h('td', { colspan: 6 }, h('div', {}, h('label', {}, 'טיפים',
-    h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id: 'pay-tips-' + l.id, 'aria-label': `טיפים, ${lineDays(l)}`, placeholder: '₪', value: typedTips.get(l.id) ?? (l.tips ? String(l.tips) : ''), onfocus: (e) => e.target.select(), onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); }, onchange: store })),
-    typedTips.has(l.id) ? h('span', { class: 'pay-error', role: 'alert' }, 'צריך לכתוב מספר') : all)));
+  return [h('label', {}, 'טיפים', inRow('pay-tips', 'טיפים', l, typedTips.get(l.id) ?? (l.tips ? String(l.tips) : ''), '₪', store)), typedTips.has(l.id) ? wrong() : null];
+}
+function baseField(l) {
+  const was = typedBase.get(l.id), [unit, n] = Object.entries(l.base ?? {})[0] ?? [rateOn(pay().people[l.person], l.date) == null ? 'hour' : 'pct', ''];
+  const pick = h('select', { id: 'pay-unit-' + l.id, 'aria-label': `אחוז או סכום, ${lineDays(l)}`, onblur: later }, UNITS.map(([k, v]) => h('option', { value: k, selected: k === (was?.unit ?? unit) }, l.end && k === 'day' ? '₪ בסך הכול' : v)));
+  const store = () => {
+    const text = input.value.trim(), x = text ? typedNumber(text) : null, w = own().work[l.id];
+    // With no number yet only the unit is remembered; one that is not a number stays, to be corrected.
+    if (x == null) typedBase.set(l.id, { text, unit: pick.value }); else typedBase.delete(l.id);
+    if (text && (x == null || !w)) return render();
+    if (x != null) w.base = { [pick.value]: x }; else if (w) delete w.base;
+    kept();
+  };
+  const input = inRow('pay-base', 'שכר בסיס', l, was?.text || (was ? '' : String(n)), unit === 'pct' && !was ? '100' : '', store);
+  pick.onchange = () => { store(); pick.blur(); };
+  return [h('div', { class: 'pay-base' }, h('label', { for: 'pay-base-' + l.id }, 'שכר בסיס'), input, pick), was?.text ? wrong() : null];
+}
+/** The second row of a day: its own pay, for a waiter the tips, and what it all comes to. */
+function extraRow(l, f, person, paid) {
+  const all = l.tips && l.rate != null ? h('span', { class: 'muted' }, `סה"כ ליום ${money(worth([l]))}`) : null;
+  if (f || paid) return l.tips ? h('tr', { class: 'pay-tips' + (paid ? ' paid' : f.off.includes(l.id) ? ' dim' : ' on') }, h('td', { colspan: 6 }, h('div', {}, `טיפים ${money(l.tips)}`, all))) : null;
+  const usual = rolesFrom({ [person]: pay().people[person] }, staff.list ?? [])[person];
+  return h('tr', { class: 'pay-tips' }, h('td', { colspan: 6 }, h('div', {}, baseField(l), l.tips || waited(pay(), l, pay().people[person], usual) ? tipsField(l) : null, all)));
 }
 function lineRow(l, f, person) {
   const on = f && !f.off.includes(l.id), sum = l.rate == null ? '' : money(Math.round(l.hours * l.rate * 100) / 100);
-  const cells = [h('td', {}, lineDays(l), pay().work[l.id]?.src ? h('span', { class: 'muted small' }, pay().work[l.id].edited ? ' תוקן ביד' : ' מהסידור') : null, l.from && l.to ? h('div', { class: 'small' }, lineTimes(l)) : null, guessed(l)), h('td', { class: 'num' }, hoursText(l.hours)), h('td', { class: 'num muted' }, l.rate == null ? '' : `× ${money(l.rate)}`), h('td', { class: 'num' }, sum)];
+  // What it is paid by; on a phone, where five columns don't fit, under the hours.
+  const by = () => [l.base?.day != null ? (l.end ? 'סכום' : 'סכום ליום') : l.rate == null ? '' : `× ${money(l.rate)}`, l.base?.pct != null ? h('div', { class: 'small' }, `${fmtQty(l.base.pct)}%`) : null];
+  const cells = [h('td', {}, lineDays(l), pay().work[l.id]?.src ? h('span', { class: 'muted small' }, pay().work[l.id].edited ? ' תוקן ביד' : ' מהסידור') : null, l.from && l.to ? h('div', { class: 'small' }, lineTimes(l)) : null, guessed(l)), h('td', { class: 'num' }, hoursText(l.hours), h('div', { class: 'pay-by-phone muted small' }, by())), h('td', { class: 'num muted pay-by' }, by()), h('td', { class: 'num' }, sum)];
   if (f) {
     const tick = () => { f.off = on ? [...f.off, l.id] : f.off.filter((x) => x !== l.id); render(); };
-    return [h('tr', { class: on ? 'on' : 'dim', onclick: tick }, h('td', { class: 'pay-tick' }, h('input', { type: 'checkbox', id: 'pay-t-' + l.id, 'aria-label': lineDays(l), checked: on, onclick: (e) => { e.stopPropagation(); tick(); } })), cells), tipsRow(l, f, person)];
+    return [h('tr', { class: on ? 'on' : 'dim', onclick: tick }, h('td', { class: 'pay-tick' }, h('input', { type: 'checkbox', id: 'pay-t-' + l.id, 'aria-label': lineDays(l), checked: on, onclick: (e) => { e.stopPropagation(); tick(); } })), cells), extraRow(l, f, person)];
   }
   const paid = quick.get(l.id);
   return [h('tr', { class: paid ? 'paid' : '' }, cells, h('td', { class: 'num pay-do' },
     h('button', { class: 'pay-switch', role: 'switch', 'aria-checked': String(!!paid), 'aria-label': `${lineDays(l)}: שולם`, onclick: () => switchPaid(l, person) }, h('i', {}), paid ? 'שולם' : 'לא שולם'),
-    h('button', { class: 'link small', onclick: () => (paid ? editPayment(person, paid) : open({ kind: 'work', id: l.id, date: l.date, end: l.end ?? '', from: l.from ?? '', to: l.to ?? '', hours: l.from && l.to ? '' : String(l.hours) })) }, 'עריכה'))), tipsRow(l, null, person, paid)];
+    h('button', { class: 'link small', onclick: () => (paid ? editPayment(person, paid) : open({ kind: 'work', id: l.id, date: l.date, end: l.end ?? '', from: l.from ?? '', to: l.to ?? '', hours: l.from && l.to ? '' : String(l.hours) })) }, 'עריכה'))), extraRow(l, null, person, paid)];
 }
 
 // --- the forms --------------------------------------------------------------------------------------------------
@@ -296,7 +325,7 @@ function workForm(id) {
     const twice = clashes(pay(), w, f.id);
     if (twice.length && !confirm(`כבר רשומות שעות בתאריכים האלה (${days(span(twice))}). לשמור בכל זאת?`)) return;
     const p = own(), was = p.work[f.id];
-    p.work[f.id ?? uid()] = { ...w, ...(was?.role ? { role: was.role } : {}), ...(was?.src ? { src: was.src, edited: true } : {}), ...(was?.owed ? { owed: true } : {}), ...(was?.tips ? { tips: was.tips } : {}) };
+    p.work[f.id ?? uid()] = { ...w, ...(was?.role ? { role: was.role } : {}), ...(was?.src ? { src: was.src, edited: true } : {}), ...keptOf(was) };
     Object.assign(ui, { payForm: null, payMonth: f.date.slice(0, 7) });
     keep();
   };

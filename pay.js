@@ -9,8 +9,9 @@
 //   work: {id: {person, date, end?, from?, to?, hours, role? (of these hours), src?: 'shift', edited?, off?,
 //                check? ('half': a guess, half of two days' total; to be checked),
 //                tips? (₪ owed to a waiter for that day, beside the hours),
+//                base? (another pay for that day: {pct: % of the rate}, {hour: ₪ an hour} or {day: ₪ for all of it}),
 //                owed? (the owner said this day was not paid from the till)}},
-//   paid: {id: {person, date, at, amount, how, by (who paid), note, close, auto? (payDaily's), month? ("2026-12": the one it is for, when it has no hours), lines: [{id, date, end?, from?, to?, hours, rate}]}},
+//   paid: {id: {person, date, at, amount, how, by (who paid), note, close, auto? (payDaily's), month? ("2026-12": the one it is for, when it has no hours), lines: [{id, date, end?, from?, to?, hours, rate, base?}]}},
 //   colors: {who: number} (the calendar tab's)
 // }
 // Everything is a map by id, so the merge with Drive (merge3) joins what two devices added. A payment holds a copy of
@@ -43,13 +44,25 @@ export function rateOn(person, date) {
   if (!from.length) return null;
   return person.rates[from.filter((d) => d <= date).at(-1) ?? from[0]];
 }
+/**
+ * What an hour of a day is paid by: the person's [rate], or what the owner set for that day alone (2026-12-31), as a percent
+ * of the rate, another sum an hour, or one sum for the day. The last is left unrounded, so that times the hours it is the sum again.
+ */
+export function rateFor(w, rate) {
+  const b = w.base;
+  if (b?.day != null) return w.hours ? b.day / w.hours : null;
+  if (b?.hour != null) return b.hour;
+  return b?.pct != null && rate != null ? round(rate * b.pct / 100) : rate;
+}
+/** What the owner wrote on a day beside its hours, which a change of the hours keeps. */
+export const keptOf = (w) => ({ ...(w?.owed ? { owed: true } : {}), ...(w?.tips ? { tips: w.tips } : {}), ...(w?.base ? { base: w.base } : {}) });
 const byDate = (a, b) => a.date.localeCompare(b.date) || (a.from ?? '').localeCompare(b.from ?? '') || a.id.localeCompare(b.id);
 /** The hours no payment covers, oldest first, each with its rate today. [except]: a payment being edited. */
 export function unpaid(pay, pid, except = null) {
   const covered = new Set(Object.entries(pay.paid).filter(([id]) => id !== except).flatMap(([, p]) => p.lines.map((l) => l.id)));
   const own = new Set(except ? pay.paid[except]?.lines.map((l) => l.id) : []);
   return Object.entries(pay.work).filter(([id, w]) => w.person === pid && !w.off && !covered.has(id) && !own.has(id))
-    .map(([id, w]) => ({ ...w, id, rate: rateOn(pay.people[pid], w.date) })).sort(byDate);
+    .map(([id, w]) => ({ ...w, id, rate: rateFor(w, rateOn(pay.people[pid], w.date)) })).sort(byDate);
 }
 /** The lines a payment may cover: its own as they were paid (when edited), and all that is unpaid. */
 export const payable = (pay, pid, except = null) => [...(except ? pay.paid[except]?.lines ?? [] : []), ...unpaid(pay, pid, except)].sort(byDate);
@@ -111,7 +124,7 @@ export function ledger(pay, pid) {
     const of = { pay: p.id, person: p.person, paidOn: p.date, by: p.by ?? '', how: p.how, note: p.note ?? '', month: p.month, ...(p.auto ? { auto: true } : {}) };
     if (!p.lines.length) return [{ ...of, kind: p.close ? 'none' : 'advance', sum: p.amount }];
     const about = p.due == null ? Math.max(0, p.amount - tipsIn(p.lines)) / hoursIn(p.lines) : null;
-    const rows = [...p.lines].sort(byDate).map((l) => { const rate = about == null ? l.rate : round(about); return { ...of, kind: 'work', date: l.date, end: l.end, from: l.from, to: l.to, hours: l.hours, check: l.check, ...(l.tips ? { tips: l.tips } : {}), rate, about: about != null, sum: round(l.hours * (about ?? l.rate) + (l.tips ?? 0)) }; });
+    const rows = [...p.lines].sort(byDate).map((l) => { const rate = about == null ? l.rate : round(about); return { ...of, kind: 'work', date: l.date, end: l.end, from: l.from, to: l.to, hours: l.hours, check: l.check, ...(l.base ? { base: l.base } : {}), ...(l.tips ? { tips: l.tips } : {}), rate, about: about != null, sum: round(l.hours * (about ?? l.rate) + (l.tips ?? 0)) }; });
     const gap = round(p.amount - rows.reduce((n, r) => n + r.sum, 0));
     // Agorot lost in dividing a sum by its hours belong to the last day, not to a row of their own.
     if (gap && about != null) rows.at(-1).sum = round(rows.at(-1).sum + gap);
@@ -132,9 +145,9 @@ export function payDaily(pay, today) {
   }
   for (const [pid, person] of Object.entries(pay.people)) {
     if (person.every !== 1) continue;
-    for (const { id, date, end, from, to, hours, rate, role, check, tips, owed } of unpaid(pay, pid)) {
+    for (const { id, date, end, from, to, hours, rate, role, check, tips, base, owed } of unpaid(pay, pid)) {
       if (rate == null || end || owed || date > today || date < (person.tillFrom ?? '')) continue;
-      const key = `t-${pid}-${date}`, line = { id, date, ...(from && to ? { from, to } : {}), hours, rate, ...(role ? { role } : {}), ...(check ? { check } : {}), ...(tips ? { tips } : {}) };
+      const key = `t-${pid}-${date}`, line = { id, date, ...(from && to ? { from, to } : {}), hours, rate, ...(role ? { role } : {}), ...(check ? { check } : {}), ...(tips ? { tips } : {}), ...(base ? { base } : {}) };
       // A second shift of the day joins its payment; one the owner has changed stays as it is.
       const was = pay.paid[key], at = !was || was.auto ? key : `${key}-${id}`, p = pay.paid[at];
       const lines = [...(p?.lines ?? []), line];
@@ -195,13 +208,13 @@ export function takeShifts(pay, weeks, today) {
         const id = `s-${pid}-${day.date}-${slot}`, was = pay.work[id];
         seen.add(id);
         if (paid.has(id) || was?.edited || was?.off || (was && was.from === x.from && was.to === x.to)) continue;
-        pay.work[id] = { person: pid, date: day.date, from: x.from, to: x.to, hours, src: 'shift', ...(was?.tips ? { tips: was.tips } : {}) };
+        pay.work[id] = { person: pid, date: day.date, from: x.from, to: x.to, hours, src: 'shift', ...keptOf(was) };
         changed = true;
       }
     }
     const got = new Set(mine.flatMap((w) => w.days.map((d) => d.date)));
     for (const [id, w] of Object.entries(pay.work)) {
-      if (w.person === pid && w.src === 'shift' && !w.edited && !w.off && !w.tips && !paid.has(id) && got.has(w.date) && !seen.has(id)) { delete pay.work[id]; changed = true; }
+      if (w.person === pid && w.src === 'shift' && !w.edited && !w.off && !w.tips && !w.base && !paid.has(id) && got.has(w.date) && !seen.has(id)) { delete pay.work[id]; changed = true; }
     }
     const last = mine.map((w) => w.week).sort().at(-1);
     if (last && last !== person.synced) { person.synced = last; changed = true; }
