@@ -215,8 +215,8 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
   screen says they are automatic and need checking, until the day is saved by hand. A payment keeps the mark in its copy.
 - **Rates** (`rates`: date → ₪ an hour from that date): hours × rate and nothing more. No overtime, breaks, travel or tax.
 - **A payment** (`pay.paid`) covers the hours ticked and keeps a copy of them with their rate (`lines`), so later changes
-  never alter it. With no hours it is an advance, or, with `close`, wages whose hours were not written down (shown as such, never set off). Paid less or more than due: the rest carries to the next payment, or, by
-  the owner's choice, is closed (`close`). Hours with no rate: the sum is typed, and nothing carries.
+  never alter it. With no hours it is an advance, or, with `close`, wages whose hours were not written down (only the name differs: both are taken off what is owed, so the sum at the top of an employee's page is what is due after every payment listed below it; owner, 2026-12-31). Paid less or more than due: the rest carries to the next payment, or, by
+  the owner's choice, is closed (`close`). Hours with no rate: the sum is typed, and the balance stays as it was.
 - **The table** (owner, 2026-12-28; `ledger`): a row for each day of work: its date and time, hours, rate, sum, when it was paid and
   who paid (`by`, free text). What is not known shows as "—". The rows of a payment add up to it; what was paid beside its hours is a row of its own. Each employee's page has
   their own, by the day of work with the last first (`byDay`; owner, 2026-12-31), and the sub-tab "כל התשלומים" has everyone's together by the day paid, with a total for each month.

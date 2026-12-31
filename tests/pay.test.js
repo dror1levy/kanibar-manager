@@ -42,10 +42,16 @@ Deno.test('paid less is still owed, paid more is an advance, and a closed paymen
   pays(pay, 'q', '2026-03-17', 0, ['w16'], { close: true });
   same([payments(pay, 'a').at(-1).before, standing(pay, 'a', TODAY).owed], [-480, 0]);
 });
-Deno.test('wages with no hours written, closed, are not an advance', () => {
-  const pay = one('2026-03-17');
-  pays(pay, 'p', '2026-03-15', 900, [], { close: true });
-  same([standing(pay, 'a', TODAY).carry, standing(pay, 'a', TODAY).owed], [0, 320]);
+Deno.test('what is due comes after every payment, wages with no hours written too', () => {
+  const pay = one('2026-03-15', '2026-03-16', '2026-03-17');
+  pays(pay, 'p', '2026-03-15', 400, [], { close: true }); pays(pay, 'q', '2026-03-16', 80, []);
+  same([standing(pay, 'a', TODAY).carry, standing(pay, 'a', TODAY).owed], [-480, 480]);
+  // A payment for a day is taken off once: its hours are no longer open.
+  pays(pay, 'r', '2026-03-17', 320, ['w15']);
+  same([standing(pay, 'a', TODAY).carry, standing(pay, 'a', TODAY).owed], [-480, 160]);
+  // Hours paid with no rate do not wipe what was paid before.
+  pay.people.a.rates = {}; pays(pay, 's', '2026-03-18', 500, ['w16']);
+  same(standing(pay, 'a', TODAY).carry, -480);
 });
 Deno.test('no rate: hours are followed, nothing is invented', () => {
   const pay = one('2026-03-15', '2026-03-16'); pay.people.a.rates = {};

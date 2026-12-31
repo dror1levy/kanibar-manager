@@ -60,8 +60,9 @@ export const worth = (lines) => (lines.some((l) => l.rate == null) ? null : roun
 
 /**
  * A person's payments, oldest first, each with `due` (what its hours came to), `before` and `after`: what was still
- * owed to them (minus: an advance they hold) before and after it. A payment marked `close`, or one whose hours had
- * no rate, leaves nothing to carry on.
+ * owed to them (minus: an advance they hold) before and after it. Every payment counts, one with no hours too, whatever it
+ * is called (owner, 2026-12-31). One with hours that is marked `close` leaves nothing to carry on; hours with no rate are
+ * taken as worth what was paid.
  */
 export function payments(pay, pid) {
   let carry = 0;
@@ -69,7 +70,7 @@ export function payments(pay, pid) {
     .sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at || a.id.localeCompare(b.id))
     .map((p) => {
       const due = worth(p.lines), before = carry;
-      carry = p.close || due == null ? 0 : round(carry + due - p.amount);
+      carry = p.close && p.lines.length ? 0 : due == null ? carry : round(carry + due - p.amount);
       return { ...p, due, before, after: carry };
     });
 }
