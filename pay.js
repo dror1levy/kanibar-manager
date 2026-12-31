@@ -3,9 +3,11 @@
 //
 // data.pay = {
 //   people: {id: {name, every (days between payments, 0 = not regular), rates: {date: ₪ an hour from that date},
-//                 since (the first day followed), staff (hash of the employees' app key), synced (last week taken), gone}},
+//                 since (the first day followed), staff (hash of the employees' app key), synced (last week taken), gone,
+//                 role? (set in the calendar tab, for who has none in the settings)}},
 //   work: {id: {person, date, end?, from?, to?, hours, src?: 'shift', edited?, off?}},
 //   paid: {id: {person, date, at, amount, how, by (who paid), note, close, lines: [{id, date, end?, from?, to?, hours, rate}]}},
+//   colors: {who: number} (the calendar tab's)
 // }
 // Everything is a map by id, so the merge with Drive (merge3) joins what two devices added. A payment holds a copy of
 // the hours it covered with their rate: a later change of a rate or a shift never changes what was paid.

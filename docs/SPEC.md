@@ -18,6 +18,7 @@ work is in the modules it loads, and the table in `README.md` says which file ho
 | בשר ועוף | A POS items report (דוח פריטים, xlsx) uploaded here, turned into kilos sold by the owner's grams per dish (`meat.js`), against the kilos bought in the same dates. See Meat below |
 | אנשים | What the WhatsApp chats with the people the owner adds (employee, supplier, partner, other) ask for: his to do, waiting for them, updates; orders as lists to tick; a page for each person with the owner's own notes. See People below |
 | שכר | Wages: what each employee is owed, the hours not paid yet, and every payment with the hours it covered. See Wages below |
+| יומן | A month as a calendar: who worked each day, by role. See Calendar below |
 | לבדיקה | Settings (the business's names and ID numbers, supplier names, agreements) and the documents that need a decision |
 
 **The invoices tab on a phone** (640px and narrower, `onPhone`; styles under `body.ph`): a list instead of the table, grouped by
@@ -217,6 +218,17 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
   who paid (`by`, free text). What is not known shows as "—". The rows of a payment add up to it; what was paid beside its hours is a row of its own. Each employee's page has
   their own, and the sub-tab "כל התשלומים" has everyone's together by the day paid, with a total for each month.
 - **Time to pay:** when the oldest unpaid day is as old as the employee's interval (`every`: 7, 14, 30; 0 is irregular, never marked).
+
+## Calendar (יומן)
+
+Asked by the owner on 2026-12-31. The rules are in `month.js`, the screen in `monthtab.js`.
+
+- **Only what was worked:** the hours in the wages (`pay.work`, and the copies in `pay.paid`), never the shift schedule of the
+  employees' app read directly (owner, 2026-12-31: it was not in use yet). A day with no hours there is empty. Hours of several days together are listed
+  under the calendar, since no one day is known for them.
+- **Roles:** the employee's role in the settings (linked in the wages, or the only one of the same name), unless the wages
+  have one (`pay.people[id].role`), which the tab asks for when there is none.
+- **Colours:** everyone has their own, given once and kept (`pay.colors`: person → number, `.cal-c0` to `.cal-c9`).
 
 ## Reading
 
