@@ -14,10 +14,12 @@ const PLACE_KEEP = ['f', 'search', 'showAll', 'hiddenSuppliers', 'supPick', 'sup
 const pickUi = (keys) => Object.fromEntries(keys.map((k) => [k, ui[k] ?? null]));
 /** A choice or a form over an order (orderpage.js). */
 const overOrder = () => ui.tab === 'people' && !!ui.personOrder && !!(ui.placeForm || ui.orderMove || ui.orderSend || ui.orderDrop || ui.orderName);
-const layers = () => [ui.psheet, ui.viewer, ui.viewer?.big, ui.compare, ui.dialog, overOrder(), ui.tab === 'pay' && ui.payForm].filter(Boolean).length;
+const layers = () => [ui.psheet, ui.viewer, ui.viewer?.big, ui.compare, ui.dialog, overOrder(), ui.tab === 'pay' && ui.payForm, ui.tab === 'month' && ui.calDay, ui.tab === 'month' && ui.calForm].filter(Boolean).length;
 function closeTop() {
   if (overOrder()) ui.placeForm = ui.orderMove = ui.orderSend = ui.orderDrop = ui.orderName = null;
   else if (ui.tab === 'pay' && ui.payForm) ui.payForm = null;
+  else if (ui.tab === 'month' && ui.calForm) ui.calForm = null;
+  else if (ui.tab === 'month' && ui.calDay) ui.calDay = null;
   else if (ui.dialog) ui.dialog = null;
   else if (ui.compare) closeCompare();
   else if (ui.viewer?.big) ui.viewer.big = false;

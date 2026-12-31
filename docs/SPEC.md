@@ -229,7 +229,10 @@ Asked by the owner on 2026-12-31. The rules are in `month.js`, the screen in `mo
   employees' app read directly (owner, 2026-12-31: it was not in use yet). A day with no hours there is empty. Hours of several days together are listed
   under the calendar, since no one day is known for them.
 - **Times** (owner, 2026-12-31): under each name, from when to when; only the number of hours when no times were written, with ≈ while they are half of two days' total, to be checked.
-- **Roles:** the employee's role in the settings (linked in the wages, or the only one of the same name), unless the wages
+- **Adding and changing** (owner, 2026-12-31): a day pressed opens over the page. A person pressed there is added with the role they had last,
+  a usual shift or typed times; hours already there are changed the same way. These are the wages' own rows, so both tabs always agree.
+  Changing hours that were paid keeps the sum paid and moves the difference to the next payment, after asking; paid hours are not removed here.
+- **Roles:** each day's hours may have their own (`role` in `pay.work`), as the same person may be a cook one day and a waiter the next. Without one: the employee's role in the settings (linked in the wages, or the only one of the same name), unless the wages
   have one (`pay.people[id].role`), which the tab asks for when there is none.
 - **Colours:** everyone has their own, given once and kept (`pay.colors`: person → number, `.cal-c0` to `.cal-c9`).
 

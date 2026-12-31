@@ -1,6 +1,6 @@
 // The rules of the calendar tab, with invented people: deno test tests/
-import { giveColors, monthView, plusMonths, rolesFrom, shortNames, weeksOf } from '../month.js';
-import { emptyPay } from '../pay.js';
+import { dropHours, giveColors, lastRole, monthView, plusMonths, putHours, rolesFrom, shortNames, weeksOf } from '../month.js';
+import { emptyPay, payments, unpaid } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 const some = () => ({ ...emptyPay(), people: { a: { name: 'אלף', role: 'service' }, b: { name: 'בית' }, c: { name: 'גימל' } } });
@@ -45,4 +45,21 @@ Deno.test('a colour stays, a new one is the least used; a short name only when i
   const colors = { a: 1 };
   same([giveColors(colors, ['a', 'b', 'c', 'd'], 3), colors, giveColors(colors, ['a'], 3)], [true, { a: 1, b: 0, c: 2, d: 0 }, false]);
   same(shortNames({ a: { name: 'אלף לוי' }, b: { name: 'בית לוי' }, c: { name: 'בית כהן' } }), { a: 'אלף', b: 'בית לוי', c: 'בית כהן' });
+});
+Deno.test('the role is of the hours: a cook one day, a waiter the next, both in one day', () => {
+  const pay = some();
+  putHours(pay, '1', { person: 'a', date: '2026-03-02', role: 'kitchen', hours: 6 });
+  putHours(pay, '2', { person: 'a', date: '2026-03-02', role: 'service', hours: 5 });
+  putHours(pay, '3', { person: 'a', date: '2026-03-04', role: 'service', hours: 5 });
+  same(names(monthView(pay, {}, '2026-03'), '2026-03-02'), ['אלף kitchen', 'אלף service']);
+  same([lastRole(pay, 'a', '2026-03-05'), lastRole(pay, 'b', '2026-03-05', 'kitchen'), unpaid(pay, 'a').length], ['service', 'kitchen', 3]);
+});
+Deno.test('changed hours that were paid keep the sum, and the difference is owed; they are not removed', () => {
+  const pay = some();
+  pay.work = { 1: { person: 'a', date: '2026-03-02', hours: 6, check: 'half' }, 2: { person: 'a', date: '2026-03-03', hours: 6, src: 'shift' } };
+  pay.paid = { p: { person: 'a', date: '2026-03-05', at: 1, amount: 240, lines: [{ id: '1', date: '2026-03-02', hours: 6, rate: 40, check: 'half' }] } };
+  same(putHours(pay, '1', { person: 'a', date: '2026-03-02', role: 'kitchen', from: '10:00', to: '16:00', hours: 6 }), 0);
+  same(putHours(pay, '1', { person: 'a', date: '2026-03-02', role: 'kitchen', from: '10:00', to: '18:00', hours: 8 }), 80);
+  same([pay.paid.p.amount, payments(pay, 'a')[0].after, pay.paid.p.lines[0].check ?? null, pay.work[1].hours], [240, 80, null, 8]);
+  same([dropHours(pay, '1'), dropHours(pay, '2'), pay.work[2].off, Object.keys(monthView(pay, {}, '2026-03').days)], [false, true, true, ['2026-03-02']]);
 });

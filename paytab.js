@@ -223,7 +223,7 @@ function workForm(id) {
     const twice = clashes(pay(), w, f.id);
     if (twice.length && !confirm(`כבר רשומות שעות בתאריכים האלה (${days(span(twice))}). לשמור בכל זאת?`)) return;
     const p = own(), was = p.work[f.id];
-    p.work[f.id ?? uid()] = { ...w, ...(was?.src ? { src: was.src, edited: true } : {}) };
+    p.work[f.id ?? uid()] = { ...w, ...(was?.role ? { role: was.role } : {}), ...(was?.src ? { src: was.src, edited: true } : {}) };
     ui.payForm = null;
     keep();
   };
