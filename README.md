@@ -59,6 +59,8 @@ the data is kept.
 | `people.js` | The people tab: what the WhatsApp chats ask for by whose move it is, orders to tick and send, and a page for each person |
 | `paytab.js` | The wages tab: what each employee is owed, the unpaid hours, and every payment with the hours it covered |
 | `pay.js` | The wages tab's rules: rates, unpaid hours, what a payment covered and what it left, and taking the shifts of the employees' app (tests: `tests/pay.test.js`) |
+| `monthtab.js` | The calendar tab: the month in squares with who worked each day, and the hours of a day pressed |
+| `month.js` | The calendar tab's rules: whose hours fall on each day, roles and colours (tests: `tests/month.test.js`) |
 | `orderpage.js` | An order on its own page: products by supplier or category, dragging, sending |
 | `orders.js` | The products of an order in a chat: its groups and lines, and its words for a supplier (tests: `tests/orders.test.js`) |
 | `peoplesync.js` | The people tab's data in Drive: the list the phone reads and the summaries it leaves |
