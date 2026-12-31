@@ -1,4 +1,4 @@
-// The people tab: what the WhatsApp chats with everyone who works with the restaurant (employees, suppliers, the partner) ask for,
+// The people tab's messages and tasks: what the WhatsApp chats with everyone who works with the restaurant (employees, suppliers, the partner) ask for,
 // by whose move it is, orders as lists to tick (orders.js), and a page for each person with the owner's own notes. The summaries are made on the phone; see peoplesync.js.
 
 import { fmtDate, h, uid } from './dom.js';
@@ -38,6 +38,11 @@ const SIDES = { me: 'עליי', them: 'מחכה להם', news: 'עדכונים' 
 const NONE = { me: 'אין דברים שמחכים לך.', them: 'אין דברים שמחכים לאחרים.', news: 'אין עדכונים מהשבועיים האחרונים.' };
 const NEWS_DAYS = 14;
 
+/** How many things wait for the owner, as "עליי" counts them: all the orders together are one. */
+export function waitingForMe() {
+  const n = Object.entries(data.people ?? {}).reduce((k, [id, p]) => k + notesOf(p, summaryOf(id)).me.filter((i) => !orderOf(i)).length, 0);
+  return n + (shortages().o.count ? 1 : 0);
+}
 function overview() {
   const all = Object.entries(data.people ?? {}).sort((a, b) => a[1].name.localeCompare(b[1].name, 'he'));
   const of = all.map(([id, p]) => ({ id, p, n: notesOf(p, summaryOf(id)) }));
@@ -58,7 +63,7 @@ function overview() {
       loaded ? null : h('p', { class: 'muted' }, ui.people?.loading ? 'טוען...' : ['הפריטים עוד לא נטענו. ', h('button', { class: 'link', onclick: () => { loadSummaries().then(render); render(); } }, 'לטעינה')]),
       side === 'me' && one ? shortagesCard(all1) : null,
       shown.length ? notes(shown, true) : side === 'me' && one ? null : loaded ? h('p', { class: 'muted pp-none' }, NONE[side]) : null,
-      h('h2', { class: 'pp-title' }, 'אנשים'),
+      h('h2', { class: 'pp-title' }, 'עובדים, ספקים ואחרים'),
       h('div', { class: 'pp-list' }, of.map(({ id, p, n }) => h('button', { class: 'person', onclick: () => go(id) }, face(id, p), h('b', {}, p.name),
         n.me.length ? h('span', { class: 'tab-badge', title: 'דברים שמחכים לך' }, n.me.length) : null)))]);
 }
