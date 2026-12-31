@@ -222,7 +222,7 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
   their own, and the sub-tab "כל התשלומים" has everyone's together by the day paid, with a total for each month.
 - **Who left** (`gone`, "כבר לא עובד" in their details): their hours and payments stay, here and in the calendar. They are not offered for new
   shifts, and stay in the list while they are owed anything.
-- **Time to pay:** when the oldest unpaid day is as old as the employee's interval (`every`: 7, 14, 30; 0 is irregular, never marked).
+- **Time to pay:** when the oldest unpaid day is as old as the employee's interval (`every`: 1, 7, 14, 30; 0 is irregular, never marked).
 
 ## Calendar (יומן)
 

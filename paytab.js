@@ -9,7 +9,7 @@ import { data, note, render, tokenFresh, ui } from './state.js';
 import { save } from './store.js';
 import { MONTHS_FULL, WEEKDAYS } from './const.js';
 
-const EVERY = [[7, 'כל שבוע'], [14, 'כל שבועיים'], [30, 'כל חודש'], [0, 'לא קבוע']];
+const EVERY = [[1, 'כל יום'], [7, 'כל שבוע'], [14, 'כל שבועיים'], [30, 'כל חודש'], [0, 'לא קבוע']];
 const HOW = ['מזומן', 'העברה בנקאית', 'ביט', "צ'ק", 'אחר'];
 const today = () => new Date().toLocaleDateString('sv');
 const pay = () => data.pay ?? emptyPay();

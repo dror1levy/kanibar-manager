@@ -128,3 +128,7 @@ Deno.test('a day that is half of two days\' total stays marked, unpaid and paid'
   pays(pay, 'p', '2026-03-17', 640, ['w15', 'w16']);
   same(ledger(pay, 'a').map((r) => r.check ?? null), ['half', null]);
 });
+Deno.test('paid every day: time to pay from the day after the oldest unpaid one', () => {
+  const pay = one('2026-03-19'); pay.people.a.every = 1;
+  same([standing(pay, 'a', '2026-03-19').late, standing(pay, 'a', TODAY).late], [false, true]);
+});
