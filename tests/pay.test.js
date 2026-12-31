@@ -1,5 +1,5 @@
 // The rules of the wages tab, with invented people and sums: deno test tests/
-import { clashes, emptyPay, firstWeek, hoursOf, ledger, payable, payments, rateOn, standing, sundayOf, takeShifts, typedNumber, unpaid } from '../pay.js';
+import { clashes, emptyPay, firstWeek, hoursOf, ledger, payable, payDaily, payments, rateOn, standing, sundayOf, takeShifts, typedNumber, unpaid } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 const TODAY = '2026-03-20'; // a Friday
@@ -131,4 +131,24 @@ Deno.test('a day that is half of two days\' total stays marked, unpaid and paid'
 Deno.test('paid every day: time to pay from the day after the oldest unpaid one', () => {
   const pay = one('2026-03-19'); pay.people.a.every = 1;
   same([standing(pay, 'a', '2026-03-19').late, standing(pay, 'a', TODAY).late], [false, true]);
+});
+Deno.test('paid every day: each day is taken as paid from the till, but for what the owner said was not', () => {
+  const pay = one('2026-03-15', '2026-03-16', '2026-03-17'); pay.people.a.every = 1; pay.people.a.tillFrom = '2026-03-16';
+  pay.work.x16 = { person: 'a', date: '2026-03-16', hours: 2 }; pay.work.w17.owed = true;
+  same([payDaily(pay, TODAY), payDaily(pay, TODAY)], [true, false]);
+  same(payments(pay, 'a').map((p) => [p.date, p.amount, p.auto, p.after]), [['2026-03-16', 400, true, 0]]);
+  same(unpaid(pay, 'a').map((l) => l.id), ['w15', 'w17']);
+  // A shift written later joins the day; a payment by hand for the same hours, or "not paid", takes the automatic one off.
+  pay.work.y16 = { person: 'a', date: '2026-03-16', hours: 1 }; payDaily(pay, TODAY);
+  same(payments(pay, 'a').map((p) => p.amount), [440]);
+  pay.paid.hand = { person: 'a', date: '2026-03-18', at: 1, amount: 320, lines: [{ id: 'w16', date: '2026-03-16', hours: 8, rate: 40 }] };
+  payDaily(pay, TODAY);
+  same(payments(pay, 'a').map((p) => [p.amount, !!p.auto]), [[120, true], [320, false]]);
+  pay.work.x16.owed = pay.work.y16.owed = true; payDaily(pay, TODAY);
+  same(Object.keys(pay.paid), ['hand']);
+});
+Deno.test('paid every day: no rate, several days together or a day to come stay open', () => {
+  const pay = one('2026-03-21'); pay.people.a.every = 1; pay.work.r = { person: 'a', date: '2026-03-10', end: '2026-03-11', hours: 9 };
+  pay.people.b = { name: 'ב', every: 1, rates: {} }; pay.work.b1 = { person: 'b', date: '2026-03-15', hours: 8 };
+  same([payDaily(pay, TODAY), Object.keys(pay.paid)], [false, []]);
 });
