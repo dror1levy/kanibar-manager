@@ -981,6 +981,7 @@ table.staff select, .staff-add select { width: auto; min-height: 40px; }
   .pay .stat .stat-v { font-size: 18px; }
 }
 @media (max-width: 640px) {
+  .pay-lines td { padding: 10px 3px; }
   .pay-ledger thead { display: none; }
   .pay-ledger, .pay-ledger tbody { display: block; }
   .pay-ledger tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
