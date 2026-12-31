@@ -266,10 +266,11 @@ newer `touched`.
 - **Sold.** The items report from the POS is read in the browser (`xlsxRows` in `meat.js`, with `unzip` from
   `whatsapp.js`): its date range from the header, and per row the name, categories, the combo column and
   "כמות שנמכרו". Each dish goes through the owner's rules (`RULES` in `meat.js`, first match wins): burgers by patty
-  count and weight (90 / 220 / 330 g; a weight in the name wins; combos 1-4 patties, delivery combos and the system
-  pair combo included), chicken breast grams per dish, other beef only when its weight is known. The combo burgers
+  count and weight (90 / 220 / 330 g; a weight in the name wins; combos 1-4 patties, delivery combos included), chicken breast grams per dish, other beef only when its weight is known. The combo burgers
   listed again as items ("המבורגר קומבו", "… 2/3/4") are skipped, and the tab checks they equal the restaurant
-  combos' patties. Lamb is in the patty counts but not in beef. No waste is added.
+  combos' patties. The POS reports all the delivery apps' combos as one system item under the name of one of them
+  ("פריט מערכת)Combo …("), so a line of more than one is counted only by the owner's split into kinds, typed in the tab
+  and kept with the report (`comboSplit`, `splitCombos`); what is not split is not counted, and the tab says so. Lamb is in the patty counts but not in beef. No waste is added.
 - **Not known.** A food dish no rule knows, or meat with no weight, is listed apart and never guessed; the owner
   sets what it holds and grams per dish there (`data.dishRules`), kept for later reports. These win over `RULES`.
 - **Bought.** The same product lines as a supplier's page (`purchaseLines`: notes instead of the monthly invoice,

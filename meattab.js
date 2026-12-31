@@ -3,7 +3,7 @@
 
 import { purchaseLines } from './credits.js';
 import { fmtDate, fmtQty, h, money } from './dom.js';
-import { bunGuess, BUNS, bunsPerPack, bunsSold, dishKey, KINDS, MEAT_V, meatSold, readReport, unreadNotes, xlsxRows } from './meat.js';
+import { bunGuess, BUNS, bunsPerPack, bunsSold, DELIVERY_COMBOS, dishKey, KINDS, MEAT_V, meatSold, readReport, unreadNotes, xlsxRows } from './meat.js';
 import { openFile } from './panel.js';
 import { supplierList } from './products.js';
 import { data, note, render, ui } from './state.js';
@@ -51,8 +51,8 @@ async function addSalesReport(file) {
     const rep = readReport(await xlsxRows(await unzip(file)));
     if (!rep.from || !rep.to) throw new Error('לא נמצא טווח התאריכים בראש הדוח ("טווח תאריכים לדוח")');
     const id = `${rep.from}_${rep.to}_${rep.branch ?? ''}`;
-    const again = !!data.salesReports?.[id];
-    (data.salesReports ??= {})[id] = { ...rep, id, file: file.name, added: Date.now(), v: MEAT_V };
+    const old = data.salesReports?.[id], again = !!old;
+    (data.salesReports ??= {})[id] = { ...rep, ...(old?.comboSplit ? { comboSplit: old.comboSplit } : {}), id, file: file.name, added: Date.now(), v: MEAT_V };
     ui.meatReport = id; save();
     note(`${again ? 'הדוח עודכן' : 'הדוח נוסף'}: ${fmtDate(rep.from)} – ${fmtDate(rep.to)}, ${rep.items.length} פריטים.`, 'ok');
   } catch (e) { note('לא הצלחתי לקרוא את הדוח: ' + e.message); }
@@ -171,6 +171,21 @@ export function meatTab(all) {
     h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, h('th', {}, 'מנה'), h('th', {}, 'נמכרו'), h('th', {}, 'סוג'), h('th', {}, 'גרם למנה'), h('th', {}, ''))),
       h('tbody', {}, todo.map(define)))) : null;
 
+  // The combos of the delivery apps, which the POS reports as one line under one name: the owner says what they were.
+  const setSplit = (m, k, n) => {
+    const key = dishKey(m.name), r = data.salesReports[rep.id], cur = { ...r.comboSplit?.[key] };
+    if (n > 0) cur[k] = n; else delete cur[k];
+    r.comboSplit = { ...r.comboSplit, [key]: cur }; save(); render();
+  };
+  const deliveryCombos = sold.merged.map((m) => h('div', { class: 'card flush scroll' + (m.left ? ' warn-card' : '') },
+    h('div', { class: 'card-head' }, h('strong', {}, `${fmtQty(m.qty)} קומבואים מאפליקציות משלוחים`)),
+    h('p', { class: 'muted small pad' }, `הקופה מאחדת את כולם לשורה אחת, "${m.name}", גם כשהם מסוגים שונים. כתוב כמה היו מכל סוג, והם ייכנסו לחישוב. אפשר לראות את הסוגים בביקום, בדוח פריטים עם "פצל לימים" או "פצל לשעות".`),
+    h('table', { class: 'grid' }, h('tbody', {}, Object.entries(DELIVERY_COMBOS).map(([k, c]) => h('tr', {},
+      h('td', {}, c.label, h('div', { class: 'muted small' }, c.hint)),
+      h('td', { class: 'num' }, h('input', { type: 'number', min: 0, step: 1, class: 'num-in', 'aria-label': c.label, placeholder: '0', value: rep.comboSplit?.[dishKey(m.name)]?.[k] ?? '',
+        onchange: (e) => setSplit(m, k, Math.max(0, Math.round(+e.target.value || 0))) })))))),
+    h('p', { class: 'small pad ' + (m.left ? 'warn-text' : 'muted') }, m.left > 0 ? `${fmtQty(m.left)} קומבואים עוד בלי סוג, ולא נספרו בבשר, בעוף ובלחמניות.` : m.left < 0 ? `נכתבו ${fmtQty(-m.left)} יותר ממה שנמכר לפי הדוח.` : 'כל הקומבואים נספרו לפי הסוג שלהם.')));
+
   // How each dish was counted.
   const ruleText = (l) => l.burger ? `${l.n} × ${l.g} גרם` : l.perDish ? `${fmtQty(l.perDish)} גרם` : '—';
   const counted = sold.lines.filter((l) => !l.unknown && l.kind && l.kind !== 'none' && l.perDish != null);
@@ -214,5 +229,5 @@ export function meatTab(all) {
 
   return h('div', {}, pickRow,
     h('p', { class: 'muted small' }, `דוח ${rep.file ?? ''}${rep.made ? `, הופק ${rep.made}` : ''}. ${rep.items.length} פריטים.`),
-    compare, bunsCard(boughtAll.filter((p) => p.bakery), bunsSold(sold), rep, unreadNotes(all, (n) => BAKERY.test(n), rep.from, rep.to)), tiles, missing, buys, detail);
+    compare, bunsCard(boughtAll.filter((p) => p.bakery), bunsSold(sold), rep, unreadNotes(all, (n) => BAKERY.test(n), rep.from, rep.to)), tiles, ...deliveryCombos, missing, buys, detail);
 }
