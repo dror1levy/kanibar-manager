@@ -1,5 +1,5 @@
 // The rules of the calendar tab, with invented people: deno test tests/
-import { dropHours, giveColors, monthView, plusMonths, putHours, roleOf, rolesFrom, shortNames, weeksOf } from '../month.js';
+import { dropHours, giveColors, monthView, plusMonths, putHours, roleOf, rolesFrom, shortNames, waited, weeksOf } from '../month.js';
 import { emptyPay, payments, unpaid } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
@@ -76,4 +76,11 @@ Deno.test('hours corrected on a day taken as paid from the till change its sum, 
   pay.work.w = { person: 'a', date: '2026-03-15', hours: 8 };
   pay.paid.t = { person: 'a', date: '2026-03-15', at: 1, amount: 320, auto: true, lines: [{ id: 'w', date: '2026-03-15', hours: 8, rate: 40 }] };
   same([putHours(pay, 'w', { person: 'a', date: '2026-03-15', role: 'service', hours: 6 }), pay.paid.t.amount], [0, 240]);
+});
+Deno.test('tips are a waiter\'s: by the shift, otherwise by the person; and hours corrected keep them', () => {
+  const pay = some(); pay.people.b.role = 'both'; pay.work.w = { person: 'a', date: '2026-03-15', hours: 8, tips: 30 };
+  const at = (role, person, usual) => waited(pay, { id: 'x', role }, person, usual);
+  same([at(undefined, pay.people.a), at('kitchen', pay.people.a), at(undefined, pay.people.b), at('kitchen', pay.people.b), at('service', pay.people.b), at(undefined, pay.people.c), at(undefined, pay.people.c, 'service')], [true, false, true, false, true, false, true]);
+  putHours(pay, 'w', { person: 'a', date: '2026-03-15', role: 'service', hours: 6 });
+  same(pay.work.w.tips, 30);
 });

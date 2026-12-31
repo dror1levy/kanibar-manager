@@ -3,8 +3,9 @@
 // rules are in pay.js.
 
 import { fmtDate, fmtQty, fold, h, money, sha256, uid } from './dom.js';
-import { byDay, clashes, daysBetween, emptyPay, firstWeek, hoursIn, hoursOf, ledger, payable, payDaily, payments, plusDays, rateOn, span, standing, sundayOf, takeShifts, typedNumber, worth } from './pay.js';
+import { byDay, carried, clashes, daysBetween, emptyPay, firstWeek, hoursIn, inMonth, hoursOf, ledger, monthOfPayment, otherMonths, payable, payDaily, payments, plusDays, rateOn, span, standing, sundayOf, takeShifts, tipsIn, typedNumber, worth } from './pay.js';
 import { call } from './staffadmin.js';
+import { plusMonths, rolesFrom, waited } from './month.js';
 import { data, note, render, tokenFresh, ui } from './state.js';
 import { save } from './store.js';
 import { MONTHS_FULL, WEEKDAYS } from './const.js';
@@ -20,13 +21,25 @@ const short = (iso) => (iso.slice(0, 4) === today().slice(0, 4) ? `${+iso.slice(
 const days = (s) => (!s ? '' : s.from === s.to ? short(s.from) : `${short(s.from)} עד ${short(s.to)}`);
 const hoursText = (n) => (n === 1 ? 'שעה' : `${fmtQty(n)} שעות`);
 const covers = (lines) => (lines.length ? `${hoursText(hoursIn(lines))}, ${days(span(lines))}` : '');
-const signed = (n) => (n < 0 ? 'מקדמה ' + money(-n) : money(n));
-const go = (id) => { quick.clear(); Object.assign(ui, { payPerson: id, payForm: null }); render(); scrollTo(0, 0); };
+const signed = (n) => (n < 0 ? 'שולם מראש ' + money(-n) : money(n));
+const go = (id) => { quick.clear(); typedTips.clear(); Object.assign(ui, { payPerson: id, payForm: null }); render(); scrollTo(0, 0); };
 /** The days switched to paid on this page, line → payment: they stay in the list until it is left, to be switched back. */
 const quick = new Map();
+/** Tips typed and not kept yet, or not a number: line → text. */
+const typedTips = new Map();
 /** The copy of a line that a payment keeps. */
-const copyOf = (l) => ({ id: l.id, date: l.date, ...(l.end ? { end: l.end } : {}), ...(l.from && l.to ? { from: l.from, to: l.to } : {}), hours: l.hours, rate: l.rate ?? null, ...(l.role ? { role: l.role } : {}), ...(l.check ? { check: l.check } : {}) });
+const copyOf = (l) => ({ id: l.id, date: l.date, ...(l.end ? { end: l.end } : {}), ...(l.from && l.to ? { from: l.from, to: l.to } : {}), hours: l.hours, rate: l.rate ?? null, ...(l.role ? { role: l.role } : {}), ...(l.check ? { check: l.check } : {}), ...(l.tips ? { tips: l.tips } : {}) });
 const open = (form) => { ui.payForm = form; render(); };
+/** The month on the screen (owner, 2026-12-31: the reports are by month), and its bar. */
+const shownMonth = () => ui.payMonth ?? today().slice(0, 7);
+const monthName = (m) => `${MONTHS_FULL[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+const toMonth = (m) => { quick.clear(); typedTips.clear(); Object.assign(ui, { payMonth: m, payForm: null }); render(); };
+function monthBar() {
+  const m = shownMonth();
+  return h('div', { class: 'cal-bar' }, h('button', { 'aria-label': 'החודש הקודם', onclick: () => toMonth(plusMonths(m, -1)) }, '→'), h('h2', {}, monthName(m)),
+    h('button', { 'aria-label': 'החודש הבא', disabled: m >= today().slice(0, 7), onclick: () => toMonth(plusMonths(m, 1)) }, '←'));
+}
+const stands = (n) => (n == null ? 'שעות בלי תעריף' : n < 0 ? `שולמו ${money(-n)} מעבר לשעות` : `מגיע ${money(n)}`);
 const people = (gone = false) => Object.entries(pay().people).filter(([, p]) => !!p.gone === gone).sort((a, b) => a[1].name.localeCompare(b[1].name, 'he'));
 
 // --- the shifts of the employees' app ---------------------------------------------------------------------------
@@ -35,7 +48,7 @@ export const staffHash = async (key) => (await sha256(new TextEncoder().encode('
 /** The employees of the app: name and hash (of the person, who stays the same when their link is replaced). Their keys (each opens the app as that employee) are never kept. */
 async function staffList() {
   const r = await call(ui.token, 'employees');
-  staff.list = await Promise.all(r.employees.map(async (e) => ({ name: e.name, active: e.active, id: await staffHash(e.person ?? e.key) })));
+  staff.list = await Promise.all(r.employees.map(async (e) => ({ name: e.name, active: e.active, role: e.role, id: await staffHash(e.person ?? e.key) })));
 }
 /** Brings the shifts that are over into the unpaid hours, when the tab opens and at most every ten minutes. */
 async function sync(force = false) {
@@ -71,11 +84,10 @@ export function payTab() {
 }
 function home() {
   const now = today(), list = people(), gone = people(true);
-  const at = new Map([...list, ...gone].map(([id]) => [id, standing(pay(), id, now)]));
-  const all = Object.keys(pay().people).flatMap((id) => payments(pay(), id)).sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
-  const month = now.slice(0, 7), here = [...list, ...gone].map(([id]) => at.get(id));
-  // Who left and is still owed something stays in the list until it is settled.
-  const owing = ([id]) => at.get(id).lines.length > 0 || !!at.get(id).owed, left = gone.filter((x) => !owing(x)), shown = [...list, ...gone.filter(owing)];
+  const month = shownMonth(), at = new Map([...list, ...gone].map(([id]) => [id, { ...inMonth(pay(), id, month), late: standing(pay(), id, now).late, others: otherMonths(pay(), id, month) }]));
+  const here = [...at.values()];
+  // Who left stays in the list of a month they worked in or were paid for.
+  const there = ([id]) => at.get(id).lines.length > 0 || at.get(id).list.length > 0, left = gone.filter((x) => !there(x)), shown = [...list, ...gone.filter(there)];
   const add = h('button', { class: 'primary', onclick: () => open({ kind: 'person', name: '', every: '7', rate: '', since: sundayOf(now) }) }, '＋ הוספת עובדים');
   if (!list.length && !gone.length) return h('div', { class: 'card center' }, h('p', {}, 'כאן עוקבים אחרי השכר: כמה שעות כל עובד עבד, מה כבר שולם ועבור אילו ימים, ומה עוד מגיע לו.'),
     h('p', { class: 'muted small' }, 'הנתונים נשמרים רק ב-Drive של המסעדה. העובדים לא רואים אותם.'), add);
@@ -85,14 +97,16 @@ function home() {
       h('span', { class: 'pay-name' }, h('strong', {}, p.name), p.gone ? h('span', { class: 'muted small' }, 'כבר לא עובד') : null, s.lines.some((l) => l.check) ? h('span', { class: 'badge pay-late' }, `${s.lines.filter((l) => l.check).length} ימים לבדיקת שעות`) : null, s.late ? h('span', { class: 'badge pay-late' }, 'הגיע הזמן לשלם') : null),
       h('span', { class: 'pay-owed' }, s.owed == null ? h('span', { class: 'muted small' }, 'אין תעריף') : s.owed ? signed(s.owed) : h('span', { class: 'muted' }, 'אין חוב')),
       h('span', { class: 'muted small' }, s.lines.length ? `${hoursText(s.hours)} שלא שולמו, ${days(span(s.lines))}` : 'אין שעות שלא שולמו'),
-      h('span', { class: 'muted small pay-last' }, s.last ? `תשלום אחרון: ${money(s.last.amount)} ב-${short(s.last.date)}` : 'עוד לא נרשם תשלום'));
+      h('span', { class: 'muted small pay-last' }, s.list.length ? `שולמו ${money(s.paid)}` : 'לא נרשם תשלום'),
+      s.others.length ? h('span', { class: 'muted small pay-others' }, s.others.map((x) => `${monthName(x.month)}: ${stands(x.owed)}`).join(' · ')) : null);
   };
   return [
+    monthBar(),
     h('div', { class: 'stats' },
-      h('div', { class: 'stat' }, h('div', { class: 'muted small' }, 'מגיע לעובדים היום'), h('div', { class: 'stat-v' }, money(here.reduce((n, s) => n + Math.max(0, s.owed ?? 0), 0))),
+      h('div', { class: 'stat' }, h('div', { class: 'muted small' }, 'מגיע לעובדים'), h('div', { class: 'stat-v' }, money(here.reduce((n, s) => n + Math.max(0, s.owed ?? 0), 0))),
         here.some((s) => s.owed == null) ? h('div', { class: 'muted small' }, 'בלי מי שאין לו תעריף') : null),
       h('div', { class: 'stat' }, h('div', { class: 'muted small' }, 'שעות שלא שולמו'), h('div', { class: 'stat-v' }, fmtQty(here.reduce((n, s) => n + s.hours, 0)))),
-      h('div', { class: 'stat' }, h('div', { class: 'muted small' }, 'שולם החודש'), h('div', { class: 'stat-v' }, money(all.filter((x) => x.date.startsWith(month)).reduce((n, x) => n + x.amount, 0))))),
+      h('div', { class: 'stat' }, h('div', { class: 'muted small' }, 'שולם על החודש'), h('div', { class: 'stat-v' }, money(here.reduce((n, s) => n + s.paid, 0))))),
     h('div', { class: 'pay-bar' }, add, shiftsState()),
     shown.sort((a, b) => at.get(b[0]).late - at.get(a[0]).late).map(row),
     left.length ? fold('pay-gone', 'כבר לא עובדים', left.map(row)) : null,
@@ -114,8 +128,8 @@ function shiftsState() {
 }
 const editPayment = (person, id) => {
   const x = pay().paid[id];
-  Object.assign(ui, { payPerson: person });
-  open({ kind: 'pay', id, date: x.date, amount: String(x.amount), how: x.how, by: x.by ?? '', note: x.note ?? '', close: !!x.close, off: payable(pay(), person, id).filter((l) => !x.lines.some((y) => y.id === l.id)).map((l) => l.id) });
+  Object.assign(ui, { payPerson: person, payMonth: monthOfPayment(x) });
+  open({ kind: 'pay', id, month: monthOfPayment(x), date: x.date, amount: String(x.amount), how: x.how, by: x.by ?? '', note: x.note ?? '', close: !!x.close, off: payable(pay(), person, id).filter((l) => !x.lines.some((y) => y.id === l.id)).map((l) => l.id) });
   scrollTo(0, 0);
 };
 const KIND = { none: 'משכורת, בלי פירוט שעות', advance: 'מקדמה', gap: 'הפרש או יתרה' };
@@ -130,7 +144,7 @@ function paidTable(rows, names) {
       cell('תאריך עבודה', r.kind === 'work' ? [lineDays(r), guessed(r)] : h('span', { class: 'muted' }, KIND[r.kind]), { class: 'pay-day' }),
       cell('שעות', r.from && r.to ? lineTimes(r) : null), cell('סה"כ שעות', r.hours == null ? null : fmtQty(r.hours)),
       cell('לשעה', r.rate == null ? null : [r.about ? h('span', { title: 'הסכום חלקי השעות' }, '≈ ') : null, money(r.rate)]),
-      cell('סה"כ תשלום', h('strong', {}, h('bdi', { dir: 'ltr' }, r.sum < 0 ? '-' + money(-r.sum) : money(r.sum)))),
+      cell('סה"כ תשלום', [h('strong', {}, h('bdi', { dir: 'ltr' }, r.sum < 0 ? '-' + money(-r.sum) : money(r.sum))), r.tips ? h('div', { class: 'muted small' }, `מזה טיפים ${money(r.tips)}`) : null]),
       cell('שולם ב', [short(r.paidOn), h('span', { class: 'muted small' }, ` ${r.how}`), r.auto ? h('div', { class: 'muted small', title: 'עובד שמקבל כל יום, אז היום נחשב ששולם מהקופה. אם לא שולם: עריכה, ואז לא שולם' }, 'נרשם אוטומטית') : null]), cell('מי שילם', r.by || null),
       h('td', { class: 'pay-edit' }, h('button', { class: 'link small', title: r.note || null, onclick: () => editPayment(r.person, r.pay) }, 'עריכה')))]))));
 }
@@ -140,28 +154,33 @@ const lineTimes = (l) => (l.from && l.to ? h('bdi', { dir: 'ltr' }, `${l.from}�
 
 // --- one employee -----------------------------------------------------------------------------------------------
 function personPage(id, p) {
-  const now = today(), s = standing(pay(), id, now), f = ui.payForm, paying = f?.kind === 'pay';
-  const lines = paying ? payable(pay(), id, f.id) : s.lines, rate = rateOn(p, now), list = payments(pay(), id).reverse();
+  const now = today(), month = shownMonth(), s = { ...inMonth(pay(), id, month), late: standing(pay(), id, now).late }, others = otherMonths(pay(), id, month), f = ui.payForm, paying = f?.kind === 'pay';
+  const lines = paying ? payable(pay(), id, f.id).filter((l) => l.date.startsWith(month) || pay().paid[f.id]?.lines.some((x) => x.id === l.id)) : s.lines, rate = rateOn(p, now), list = payments(pay(), id).reverse(), rows = ledger(pay(), id).filter((r) => r.month === month);
   for (const [k, v] of quick) if (!pay().paid[v]) quick.delete(k);
   const shown = paying ? lines : [...lines, ...[...quick.values()].flatMap((x) => (pay().paid[x].person === id ? pay().paid[x].lines : []))].sort((a, b) => a.date.localeCompare(b.date) || (a.from ?? '').localeCompare(b.from ?? ''));
   return [
     h('button', { class: 'link pay-back', onclick: () => go(null) }, '→ כל העובדים'),
+    monthBar(),
     h('div', { class: 'card pay-top' },
       h('div', {}, h('h2', {}, p.name), h('div', { class: 'muted small' }, [rate == null ? 'אין תעריף' : `${money(rate)} לשעה`, 'תשלום ' + (EVERY.find(([n]) => n === (p.every ?? 0))?.[1] ?? ''), p.staff ? 'שעות מסידור המשמרות' : 'שעות ביד'].join(' · ')),
         h('button', { class: 'link small', onclick: () => open({ kind: 'person', id, name: p.name, every: String(p.every ?? 0), rate: rate == null ? '' : String(rate), rateFrom: now, since: p.since, tillFrom: p.every === 1 ? p.tillFrom ?? '' : now, staff: p.staff ?? '' }) }, 'עריכת פרטים')),
-      h('div', { class: 'pay-total' }, h('div', { class: 'muted small' }, s.owed != null && s.owed < 0 ? 'שולם מראש' : 'מגיע היום'), h('div', { class: 'stat-v' }, s.owed == null ? '—' : money(Math.abs(s.owed))),
-        s.carry ? h('div', { class: 'muted small' }, s.carry > 0 ? `כולל יתרה קודמת ${money(s.carry)}` : `אחרי קיזוז מקדמה ${money(-s.carry)}`) : null,
+      h('div', { class: 'pay-total' }, h('div', { class: 'muted small' }, s.owed != null && s.owed < 0 ? 'שולם מעבר לשעות שרשומות' : `מגיע על ${MONTHS_FULL[+month.slice(5) - 1]}`), h('div', { class: 'stat-v' }, s.owed == null ? '—' : money(Math.abs(s.owed))),
+        p.settled?.[month] != null ? h('div', { class: 'muted small' }, 'סימנת שלא מגיע כלום. ', h('button', { class: 'link small', onclick: () => { delete own().people[id].settled[month]; keep(); } }, 'ביטול'))
+          : s.owed && !f ? h('button', { class: 'link small', title: 'השעות והתשלומים נשארים כמו שהם', onclick: () => { const w = own().people[id]; w.settled = { ...w.settled, [month]: s.owed }; keep(); } }, 'לסמן שלא מגיע כלום') : null,
+        p.settled?.[month] == null && s.earned != null && s.list.length ? h('div', { class: 'muted small' }, `${money(s.earned)} על העבודה, פחות ${money(s.paid)} ששולמו`) : null,
+        s.owed != null && tipsIn(s.lines) ? h('div', { class: 'muted small' }, `מזה טיפים ${money(tipsIn(s.lines))}`) : null,
         s.late ? h('span', { class: 'badge pay-late' }, 'הגיע הזמן לשלם') : null)),
+    others.length ? h('div', { class: 'card pay-others' }, h('strong', {}, 'חודשים אחרים'), others.map((x) => h('button', { class: 'link', onclick: () => toMonth(x.month) }, `${monthName(x.month)}: ${stands(x.owed)}`))) : null,
     h('div', { class: 'card' },
       h('div', { class: 'pay-head' }, h('h2', {}, paying ? (f.id ? 'השעות של התשלום' : 'על אילו שעות משלמים?') : 'שעות שלא שולמו'), h('span', { class: 'muted small' }, lines.length ? hoursText(hoursIn(lines)) : '')),
       shown.length ? h('table', { class: 'pay-lines' }, h('tbody', {}, shown.map((l) => lineRow(l, paying ? f : null, id)))) : h('p', { class: 'muted' }, paying ? 'אין שעות פתוחות.' : 'אין שעות פתוחות.'),
-      !f && shown.length ? h('p', { class: 'muted small' }, 'המתג רושם שהיום הזה שולם במלואו, בתאריך של היום. איך ומי שילם אפשר להשלים בעריכה.') : null,
+      !f && shown.length ? h('p', { class: 'muted small' }, 'המתג רושם שהיום הזה שולם במלואו, בתאריך של היום. איך ומי שילם אפשר להשלים בעריכה.' + (s.carry < 0 ? ` כבר ירדו מהחוב ${money(-s.carry)} ששולמו בלי פירוט ימים, אז להדליק רק ליום שקיבל עליו תשלום נוסף.` : '')) : null,
       f?.kind === 'work' ? workForm(id) : null,
       paying ? payForm(id, lines) : f ? null : h('div', { class: 'pay-bar' },
-        h('button', { class: 'primary', onclick: () => open({ kind: 'pay', date: now, amount: null, how: list.find((x) => x.how && !x.auto)?.how ?? HOW[0], by: list.find((x) => x.by && !x.auto)?.by ?? '', note: '', close: false, off: [] }) }, 'רישום תשלום'),
-        h('button', { onclick: () => open({ kind: 'work', date: now, end: '', from: '', to: '', hours: '' }) }, '＋ הוספת שעות'), p.staff ? shiftsState() : null)),
+        h('button', { class: 'primary', onclick: () => open({ kind: 'pay', month, date: now, amount: null, how: list.find((x) => x.how && !x.auto)?.how ?? HOW[0], by: list.find((x) => x.by && !x.auto)?.by ?? '', note: '', close: false, off: [] }) }, 'רישום תשלום'),
+        h('button', { onclick: () => open({ kind: 'work', date: now.startsWith(month) ? now : month + '-01', end: '', from: '', to: '', hours: '' }) }, '＋ הוספת שעות'), p.staff ? shiftsState() : null)),
     h('h2', { class: 'pay-title' }, 'תשלומים'),
-    list.length ? h('div', { class: 'card' }, paidTable(byDay(ledger(pay(), id)))) : h('p', { class: 'muted' }, 'עוד לא נרשם תשלום.'),
+    rows.length ? h('div', { class: 'card' }, paidTable(byDay(rows))) : h('p', { class: 'muted' }, `לא נרשם תשלום על ${monthName(month)}.`),
   ];
 }
 /** Hours that are a guess: a total of two days divided between them by itself (owner, 2026-12-31). Saving the day's hours takes it off. */
@@ -169,24 +188,47 @@ const guessed = (l) => (l.check ? h('div', {}, h('span', { class: 'badge pay-lat
 /** One press on a day of the unpaid hours: paid in full, or not (owner, 2026-12-31). With no rate the sum is asked for. */
 function switchPaid(l, person) {
   const p = own(), was = quick.get(l.id);
+  if (!was && typedTips.has(l.id)) return note('הטיפים צריכים להיות מספר.');
+  // Tips written a moment ago, before the page was drawn anew.
+  if (!was) { l = { ...l }; delete l.tips; if (p.work[l.id]?.tips) l.tips = p.work[l.id].tips; }
   if (was) { delete p.paid[was]; quick.delete(l.id); return keep(); }
-  if (l.rate == null) return open({ kind: 'pay', date: today(), amount: null, how: '', by: '', note: '', close: false, off: payable(p, person).filter((x) => x.id !== l.id).map((x) => x.id) });
+  if (l.rate == null) return open({ kind: 'pay', month: l.date.slice(0, 7), date: today(), amount: null, how: '', by: '', note: '', close: false, off: payable(p, person).filter((x) => x.id !== l.id).map((x) => x.id) });
   const id = uid();
   p.paid[id] = { person, date: today(), at: Date.now(), amount: worth([l]), how: '', lines: [copyOf(l)] };
   quick.set(l.id, id);
   keep();
+}
+/** The tips of a waiter's day, written in its row (owner, 2026-12-31): they join what is owed for the day and are paid with it. */
+function tipsRow(l, f, person, paid) {
+  const usual = rolesFrom({ [person]: pay().people[person] }, staff.list ?? [])[person];
+  if (!l.tips && !waited(pay(), l, pay().people[person], usual)) return null;
+  const all = l.tips && l.rate != null ? h('span', { class: 'muted' }, `סה"כ ליום ${money(worth([l]))}`) : null;
+  if (f || paid) return l.tips ? h('tr', { class: 'pay-tips' + (paid ? ' paid' : f.off.includes(l.id) ? ' dim' : ' on') }, h('td', { colspan: 6 }, h('div', {}, `טיפים ${money(l.tips)}`, all))) : null;
+  const store = (e) => {
+    const text = e.target.value.trim(), n = text ? typedNumber(text) : 0, w = own().work[l.id];
+    if (n == null || !w) { typedTips.set(l.id, text); return render(); }
+    typedTips.delete(l.id);
+    if (n) w.tips = n; else delete w.tips;
+    save();
+    // Later: the press that left the field, on the switch beside it say, would be lost with the old page.
+    // Not while the next day's tips are being typed: the sums wait until that field is left.
+    setTimeout(() => { if (!document.activeElement?.closest('.pay-tips')) render(); }, 250);
+  };
+  return h('tr', { class: 'pay-tips' }, h('td', { colspan: 6 }, h('div', {}, h('label', {}, 'טיפים',
+    h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id: 'pay-tips-' + l.id, 'aria-label': `טיפים, ${lineDays(l)}`, placeholder: '₪', value: typedTips.get(l.id) ?? (l.tips ? String(l.tips) : ''), onfocus: (e) => e.target.select(), onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); }, onchange: store })),
+    typedTips.has(l.id) ? h('span', { class: 'pay-error', role: 'alert' }, 'צריך לכתוב מספר') : all)));
 }
 function lineRow(l, f, person) {
   const on = f && !f.off.includes(l.id), sum = l.rate == null ? '' : money(Math.round(l.hours * l.rate * 100) / 100);
   const cells = [h('td', {}, lineDays(l), pay().work[l.id]?.src ? h('span', { class: 'muted small' }, pay().work[l.id].edited ? ' תוקן ביד' : ' מהסידור') : null, l.from && l.to ? h('div', { class: 'small' }, lineTimes(l)) : null, guessed(l)), h('td', { class: 'num' }, hoursText(l.hours)), h('td', { class: 'num muted' }, l.rate == null ? '' : `× ${money(l.rate)}`), h('td', { class: 'num' }, sum)];
   if (f) {
     const tick = () => { f.off = on ? [...f.off, l.id] : f.off.filter((x) => x !== l.id); render(); };
-    return h('tr', { class: on ? 'on' : 'dim', onclick: tick }, h('td', { class: 'pay-tick' }, h('input', { type: 'checkbox', id: 'pay-t-' + l.id, 'aria-label': lineDays(l), checked: on, onclick: (e) => { e.stopPropagation(); tick(); } })), cells);
+    return [h('tr', { class: on ? 'on' : 'dim', onclick: tick }, h('td', { class: 'pay-tick' }, h('input', { type: 'checkbox', id: 'pay-t-' + l.id, 'aria-label': lineDays(l), checked: on, onclick: (e) => { e.stopPropagation(); tick(); } })), cells), tipsRow(l, f, person)];
   }
   const paid = quick.get(l.id);
-  return h('tr', { class: paid ? 'paid' : '' }, cells, h('td', { class: 'num pay-do' },
+  return [h('tr', { class: paid ? 'paid' : '' }, cells, h('td', { class: 'num pay-do' },
     h('button', { class: 'pay-switch', role: 'switch', 'aria-checked': String(!!paid), 'aria-label': `${lineDays(l)}: שולם`, onclick: () => switchPaid(l, person) }, h('i', {}), paid ? 'שולם' : 'לא שולם'),
-    h('button', { class: 'link small', onclick: () => (paid ? editPayment(person, paid) : open({ kind: 'work', id: l.id, date: l.date, end: l.end ?? '', from: l.from ?? '', to: l.to ?? '', hours: l.from && l.to ? '' : String(l.hours) })) }, 'עריכה')));
+    h('button', { class: 'link small', onclick: () => (paid ? editPayment(person, paid) : open({ kind: 'work', id: l.id, date: l.date, end: l.end ?? '', from: l.from ?? '', to: l.to ?? '', hours: l.from && l.to ? '' : String(l.hours) })) }, 'עריכה'))), tipsRow(l, null, person, paid)];
 }
 
 // --- the forms --------------------------------------------------------------------------------------------------
@@ -200,9 +242,12 @@ const choice = (key, label, options) => h('label', {}, h('span', {}, label), h('
 const missing = (text) => { ui.payForm.error = text; render(); };
 const buttons = (label, act, ...more) => [ui.payForm.error ? h('p', { class: 'pay-error', role: 'alert' }, ui.payForm.error) : null, h('div', { class: 'pay-bar' }, h('button', { class: 'primary', onclick: act }, label), h('button', { onclick: () => open(null) }, 'ביטול'), more)];
 
+/** The months a payment with no hours may be for: the last year, this one, and the one chosen. */
+const months = (chosen) => [...new Set([...Array.from({ length: 13 }, (_, n) => plusMonths(today().slice(0, 7), -n)), chosen])].map((m) => [m, monthName(m)]);
 function payForm(id, lines) {
   const f = ui.payForm, ticked = lines.filter((l) => !f.off.includes(l.id)), value = worth(ticked), list = payments(pay(), id);
-  const before = f.id ? list.find((x) => x.id === f.id)?.before ?? 0 : list.at(-1)?.after ?? 0;
+  const month = ticked.length ? monthOfPayment({ lines: ticked }) : f.month, was = list.find((x) => x.id === f.id);
+  const before = was?.month === month ? was.before : carried(pay(), id, month);
   const total = value == null ? null : Math.round((value + before) * 100) / 100;
   // The sum follows the ticks until one is typed.
   const amount = f.amount == null ? (total == null || (!ticked.length && total <= 0) ? null : Math.max(0, total)) : typedNumber(f.amount), gap = total == null || amount == null ? 0 : Math.round((total - amount) * 100) / 100;
@@ -211,11 +256,11 @@ function payForm(id, lines) {
     if (!ticked.length && !amount) return missing('צריך לסמן שעות או לכתוב סכום.');
     if (!f.date) return missing('צריך לבחור תאריך.');
     const p = own();
-    p.paid[f.id ?? uid()] = { person: id, date: f.date, at: p.paid[f.id]?.at ?? Date.now(), amount, how: f.how, ...(f.by?.trim() ? { by: f.by.trim() } : {}), ...(f.note.trim() ? { note: f.note.trim() } : {}), ...(f.close && gap ? { close: true } : {}),
+    p.paid[f.id ?? uid()] = { person: id, date: f.date, at: p.paid[f.id]?.at ?? Date.now(), amount, how: f.how, ...(f.by?.trim() ? { by: f.by.trim() } : {}), ...(f.note.trim() ? { note: f.note.trim() } : {}), ...(f.close && (gap || !ticked.length) ? { close: true } : {}), ...(ticked.length ? {} : { month }),
       lines: ticked.map(copyOf) };
     ui.payForm = null;
     keep();
-    note(`נרשם תשלום של ${money(amount)}${ticked.length ? ` עבור ${covers(ticked)}` : f.close ? '' : ' כמקדמה'}.`, 'ok');
+    note(`נרשם תשלום של ${money(amount)}${ticked.length ? ` עבור ${covers(ticked)}` : ` על ${monthName(month)}`}.`, 'ok');
     scrollTo(0, 0);
   };
   const remove = () => {
@@ -227,13 +272,14 @@ function payForm(id, lines) {
   };
   const way = (v, text) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'pay-gap', id: 'pay-gap-' + v, checked: f.close === v, onchange: () => { f.close = v; render(); } }), text);
   return h('div', { class: 'pay-form' },
-    h('p', {}, ticked.length ? `${covers(ticked)}: ` : null, value == null ? 'אין תעריף לשעה, אז כותבים את הסכום ביד.' : h('strong', {}, money(value)),
+    h('p', {}, ticked.length ? `${covers(ticked)}: ` : null, value == null ? 'אין תעריף לשעה, אז כותבים את הסכום ביד.' : h('strong', {}, money(value)), tipsIn(ticked) ? ` (מזה טיפים ${money(tipsIn(ticked))})` : null,
       value != null && before ? (before > 0 ? ` ועוד יתרה קודמת ${money(before)} = ${money(total)}` : ` פחות מקדמה ${money(-before)} = ${total < 0 ? 'עדיין מקדמה ' + money(-total) : money(total)}`) : null),
     h('div', { class: 'pay-fields' },
       h('label', {}, h('span', {}, 'כמה שולם (₪)'), h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id: 'pay-amount', onfocus: (e) => { if (f.amount == null) e.target.select(); }, value: f.amount ?? (amount == null ? '' : String(amount)), oninput: (e) => { f.amount = e.target.value; render(); } })),
       field('date', 'תאריך התשלום', { type: 'date' }), choice('how', 'איך', [...HOW.map((x) => [x, x]), ['', 'לא ידוע']]), field('by', 'מי שילם', { list: 'pay-payers' }), field('note', 'הערה'),
       h('datalist', { id: 'pay-payers' }, [...new Set(Object.values(pay().paid).map((x) => x.by).filter(Boolean))].map((x) => h('option', { value: x })))),
-    gap && !ticked.length ? h('div', { class: 'pay-gap' }, h('div', {}, 'לא סומנו שעות. מה זה התשלום?'), way(false, 'מקדמה, תקוזז מהשעות הבאות'), way(true, 'משכורת בלי פירוט שעות, לא מקזזים')) : null,
+    ticked.length ? null : h('div', { class: 'pay-fields' }, choice('month', 'על איזה חודש התשלום', months(f.month))),
+    gap && !ticked.length ? h('div', { class: 'pay-gap' }, h('div', {}, 'לא סומנו שעות. מה זה התשלום?'), way(false, 'מקדמה'), way(true, 'משכורת בלי פירוט שעות'), h('div', { class: 'muted small' }, 'בשני המקרים הסכום יורד ממה שמגיע על אותו חודש.')) : null,
     gap && ticked.length ? h('div', { class: 'pay-gap' }, h('div', {}, gap > 0 ? `שולם ${money(gap)} פחות ממה שמגיע.` : `שולם ${money(-gap)} יותר ממה שמגיע.`),
       way(false, gap > 0 ? 'עדיין מגיע לעובד, יתווסף לתשלום הבא' : 'מקדמה, תקוזז מהתשלום הבא'), way(true, gap > 0 ? 'סגור, לא מגיע יותר' : 'תוספת, לא מקזזים')) : null,
     buttons(f.id ? 'שמירה' : 'רשום תשלום', store, f.id ? h('button', { class: 'danger', onclick: remove }, pay().paid[f.id]?.auto ? 'לא שולם' : 'מחיקת התשלום') : null));
@@ -250,8 +296,8 @@ function workForm(id) {
     const twice = clashes(pay(), w, f.id);
     if (twice.length && !confirm(`כבר רשומות שעות בתאריכים האלה (${days(span(twice))}). לשמור בכל זאת?`)) return;
     const p = own(), was = p.work[f.id];
-    p.work[f.id ?? uid()] = { ...w, ...(was?.role ? { role: was.role } : {}), ...(was?.src ? { src: was.src, edited: true } : {}), ...(was?.owed ? { owed: true } : {}) };
-    ui.payForm = null;
+    p.work[f.id ?? uid()] = { ...w, ...(was?.role ? { role: was.role } : {}), ...(was?.src ? { src: was.src, edited: true } : {}), ...(was?.owed ? { owed: true } : {}), ...(was?.tips ? { tips: was.tips } : {}) };
+    Object.assign(ui, { payForm: null, payMonth: f.date.slice(0, 7) });
     keep();
   };
   // A shift that came from the schedule is kept as removed, or it would come again.

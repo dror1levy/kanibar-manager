@@ -4,12 +4,13 @@
 // data.pay = {
 //   people: {id: {name, every (days between payments, 0 = not regular), rates: {date: ₪ an hour from that date},
 //                 since (the first day followed), staff (hash of the employees' app key), synced (last week taken), gone,
-//                 tillFrom? (paid every day: from which day it is taken as paid; none: from the start),
+//                 settled? ({month: ₪}: the owner said nothing is due for it, when this much was), tillFrom? (paid every day: from which day it is taken as paid; none: from the start),
 //                 role? ('kitchen', 'service' or 'both'; set in the calendar tab, before the one in the settings)}},
 //   work: {id: {person, date, end?, from?, to?, hours, role? (of these hours), src?: 'shift', edited?, off?,
 //                check? ('half': a guess, half of two days' total; to be checked),
+//                tips? (₪ owed to a waiter for that day, beside the hours),
 //                owed? (the owner said this day was not paid from the till)}},
-//   paid: {id: {person, date, at, amount, how, by (who paid), note, close, auto? (payDaily's), lines: [{id, date, end?, from?, to?, hours, rate}]}},
+//   paid: {id: {person, date, at, amount, how, by (who paid), note, close, auto? (payDaily's), month? ("2026-12": the one it is for, when it has no hours), lines: [{id, date, end?, from?, to?, hours, rate}]}},
 //   colors: {who: number} (the calendar tab's)
 // }
 // Everything is a map by id, so the merge with Drive (merge3) joins what two devices added. A payment holds a copy of
@@ -53,23 +54,50 @@ export function unpaid(pay, pid, except = null) {
 /** The lines a payment may cover: its own as they were paid (when edited), and all that is unpaid. */
 export const payable = (pay, pid, except = null) => [...(except ? pay.paid[except]?.lines ?? [] : []), ...unpaid(pay, pid, except)].sort(byDate);
 export const hoursIn = (lines) => round(lines.reduce((n, l) => n + l.hours, 0));
-/** What the lines come to, or null when one of them has no rate. */
-export const worth = (lines) => (lines.some((l) => l.rate == null) ? null : round(lines.reduce((n, l) => n + l.hours * l.rate, 0)));
+export const tipsIn = (lines) => round(lines.reduce((n, l) => n + (l.tips ?? 0), 0));
+/** What the lines come to, their tips too, or null when one of them has no rate. */
+export const worth = (lines) => (lines.some((l) => l.rate == null) ? null : round(lines.reduce((n, l) => n + l.hours * l.rate + (l.tips ?? 0), 0)));
 
+/** The month a payment is for: of the hours it covered (the last of them); with none, the one written on it or the one it was paid in. */
+export const monthOfPayment = (p) => (p.lines.length ? p.lines.map((l) => l.date).sort().at(-1) : p.month ?? p.date).slice(0, 7);
+/** What the owner wrote off by saying that nothing is due for a month (2026-12-31), so that what comes after still counts. */
+const opening = (pay, pid) => Object.fromEntries(Object.entries(pay.people[pid]?.settled ?? {}).map(([m, n]) => [m, -n]));
 /**
- * A person's payments, oldest first, each with `due` (what its hours came to), `before` and `after`: what was still
- * owed to them (minus: an advance they hold) before and after it. A payment marked `close`, or one whose hours had
- * no rate, leaves nothing to carry on.
+ * A person's payments, oldest first, each with its `month`, `due` (what its hours came to), `before` and `after`: what was
+ * still owed to them for that month (minus: paid beyond its hours) before and after it. Each month stands by itself
+ * (owner, 2026-12-31: the reports are by month). Every payment counts, one with no hours too, whatever it is called (same
+ * day). One with hours that is marked `close` leaves nothing of the month to carry on; hours with no rate are taken as
+ * worth what was paid.
  */
 export function payments(pay, pid) {
-  let carry = 0;
+  const carry = opening(pay, pid);
   return Object.entries(pay.paid).filter(([, p]) => p.person === pid).map(([id, p]) => ({ ...p, id }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at || a.id.localeCompare(b.id))
     .map((p) => {
-      const due = worth(p.lines), before = carry;
-      carry = p.close || due == null ? 0 : round(carry + due - p.amount);
-      return { ...p, due, before, after: carry };
+      const month = monthOfPayment(p), due = worth(p.lines), before = carry[month] ?? 0;
+      carry[month] = p.close && p.lines.length ? 0 : due == null ? before : round(before + due - p.amount);
+      return { ...p, month, due, before, after: carry[month] };
     });
+}
+/** What the payments leave owed (minus: paid beyond the hours), of one month or of all of them. */
+export function carried(pay, pid, month = null) {
+  const last = new Map([...Object.entries(opening(pay, pid)), ...payments(pay, pid).map((p) => [p.month, p.after])]);
+  return month ? last.get(month) ?? 0 : round([...last.values()].reduce((n, x) => n + x, 0));
+}
+/**
+ * One month of a person: its open hours, its payments, what was earned in it (null: hours with no rate), what was paid for
+ * it, and what is owed after all of that. Hours of several days together are of the month they begin in.
+ */
+export function inMonth(pay, pid, month) {
+  const lines = unpaid(pay, pid).filter((l) => l.date.startsWith(month)), list = payments(pay, pid).filter((p) => p.month === month);
+  const value = worth(lines), carry = carried(pay, pid, month), paid = round(list.reduce((n, p) => n + p.amount, 0));
+  return { lines, list, carry, paid, hours: hoursIn(lines), earned: value == null ? null : round(value + list.reduce((n, p) => n + (p.due ?? p.amount), 0)),
+    owed: value == null ? null : round(value + carry) };
+}
+/** The months of a person that are not settled, but for [month], the oldest first: [{month, owed}]. */
+export function otherMonths(pay, pid, month) {
+  const all = new Set([...unpaid(pay, pid).map((l) => l.date.slice(0, 7)), ...payments(pay, pid).map((p) => p.month)]);
+  return [...all].filter((m) => m !== month).sort().map((m) => ({ month: m, owed: inMonth(pay, pid, m).owed })).filter((x) => x.owed !== 0);
 }
 /**
  * The payments as the owner reads them (2026-12-28): a row for each day of work, with its date and time, its hours, the
@@ -80,10 +108,10 @@ export function payments(pay, pid) {
  */
 export function ledger(pay, pid) {
   return payments(pay, pid).reverse().flatMap((p) => {
-    const of = { pay: p.id, person: p.person, paidOn: p.date, by: p.by ?? '', how: p.how, note: p.note ?? '', ...(p.auto ? { auto: true } : {}) };
+    const of = { pay: p.id, person: p.person, paidOn: p.date, by: p.by ?? '', how: p.how, note: p.note ?? '', month: p.month, ...(p.auto ? { auto: true } : {}) };
     if (!p.lines.length) return [{ ...of, kind: p.close ? 'none' : 'advance', sum: p.amount }];
-    const about = p.due == null ? p.amount / hoursIn(p.lines) : null;
-    const rows = [...p.lines].sort(byDate).map((l) => { const rate = about == null ? l.rate : round(about); return { ...of, kind: 'work', date: l.date, end: l.end, from: l.from, to: l.to, hours: l.hours, check: l.check, rate, about: about != null, sum: round(l.hours * (about ?? l.rate)) }; });
+    const about = p.due == null ? Math.max(0, p.amount - tipsIn(p.lines)) / hoursIn(p.lines) : null;
+    const rows = [...p.lines].sort(byDate).map((l) => { const rate = about == null ? l.rate : round(about); return { ...of, kind: 'work', date: l.date, end: l.end, from: l.from, to: l.to, hours: l.hours, check: l.check, ...(l.tips ? { tips: l.tips } : {}), rate, about: about != null, sum: round(l.hours * (about ?? l.rate) + (l.tips ?? 0)) }; });
     const gap = round(p.amount - rows.reduce((n, r) => n + r.sum, 0));
     // Agorot lost in dividing a sum by its hours belong to the last day, not to a row of their own.
     if (gap && about != null) rows.at(-1).sum = round(rows.at(-1).sum + gap);
@@ -104,9 +132,9 @@ export function payDaily(pay, today) {
   }
   for (const [pid, person] of Object.entries(pay.people)) {
     if (person.every !== 1) continue;
-    for (const { id, date, end, from, to, hours, rate, role, check, owed } of unpaid(pay, pid)) {
+    for (const { id, date, end, from, to, hours, rate, role, check, tips, owed } of unpaid(pay, pid)) {
       if (rate == null || end || owed || date > today || date < (person.tillFrom ?? '')) continue;
-      const key = `t-${pid}-${date}`, line = { id, date, ...(from && to ? { from, to } : {}), hours, rate, ...(role ? { role } : {}), ...(check ? { check } : {}) };
+      const key = `t-${pid}-${date}`, line = { id, date, ...(from && to ? { from, to } : {}), hours, rate, ...(role ? { role } : {}), ...(check ? { check } : {}), ...(tips ? { tips } : {}) };
       // A second shift of the day joins its payment; one the owner has changed stays as it is.
       const was = pay.paid[key], at = !was || was.auto ? key : `${key}-${id}`, p = pay.paid[at];
       const lines = [...(p?.lines ?? []), line];
@@ -120,7 +148,7 @@ export function payDaily(pay, today) {
 export const byDay = (rows) => [...rows].sort((a, b) => (b.date ?? b.paidOn).localeCompare(a.date ?? a.paidOn) || !b.date - !a.date || (b.from ?? '').localeCompare(a.from ?? ''));
 /** Where a person stands today: unpaid hours, what is owed (null: no rate), the last payment, and whether it is time to pay. */
 export function standing(pay, pid, today) {
-  const lines = unpaid(pay, pid), list = payments(pay, pid), carry = list.at(-1)?.after ?? 0, value = worth(lines);
+  const lines = unpaid(pay, pid), list = payments(pay, pid), carry = carried(pay, pid), value = worth(lines);
   const every = pay.people[pid]?.every ?? 0;
   return { lines, hours: hoursIn(lines), carry, owed: value == null ? null : round(value + carry), last: list.at(-1) ?? null,
     late: !!every && lines.length > 0 && daysBetween(lines[0].date, today) >= every };
@@ -167,13 +195,13 @@ export function takeShifts(pay, weeks, today) {
         const id = `s-${pid}-${day.date}-${slot}`, was = pay.work[id];
         seen.add(id);
         if (paid.has(id) || was?.edited || was?.off || (was && was.from === x.from && was.to === x.to)) continue;
-        pay.work[id] = { person: pid, date: day.date, from: x.from, to: x.to, hours, src: 'shift' };
+        pay.work[id] = { person: pid, date: day.date, from: x.from, to: x.to, hours, src: 'shift', ...(was?.tips ? { tips: was.tips } : {}) };
         changed = true;
       }
     }
     const got = new Set(mine.flatMap((w) => w.days.map((d) => d.date)));
     for (const [id, w] of Object.entries(pay.work)) {
-      if (w.person === pid && w.src === 'shift' && !w.edited && !w.off && !paid.has(id) && got.has(w.date) && !seen.has(id)) { delete pay.work[id]; changed = true; }
+      if (w.person === pid && w.src === 'shift' && !w.edited && !w.off && !w.tips && !paid.has(id) && got.has(w.date) && !seen.has(id)) { delete pay.work[id]; changed = true; }
     }
     const last = mine.map((w) => w.week).sort().at(-1);
     if (last && last !== person.synced) { person.synced = last; changed = true; }

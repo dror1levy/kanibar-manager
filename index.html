@@ -4,72 +4,72 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <!-- What this page may run and talk to, and nothing else. The hash is of the import map below: docs/csp.js writes it. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-I5rvYZkGx+fwdHhEDcInlqAlEzCLewB3MH4hP21NzFs=' https://accounts.google.com/gsi/ blob:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/; img-src 'self' https: data: blob:; media-src blob:; frame-src blob: https://accounts.google.com/gsi/; object-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: https://*.googleapis.com https://*.googleusercontent.com https://accounts.google.com/gsi/ https://fetch-invoice-link-zcxxh5ctda-zf.a.run.app https://me-west1-kanibar-invoices.cloudfunctions.net https://invoice-one.com https://cdn.jsdelivr.net; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-z3bcsybVLuGbVFN0klECoAS8ncWwVsoRlb/1Ufxsvic=' https://accounts.google.com/gsi/ blob:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/; img-src 'self' https: data: blob:; media-src blob:; frame-src blob: https://accounts.google.com/gsi/; object-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: https://*.googleapis.com https://*.googleusercontent.com https://accounts.google.com/gsi/ https://fetch-invoice-link-zcxxh5ctda-zf.a.run.app https://me-west1-kanibar-invoices.cloudfunctions.net https://invoice-one.com https://cdn.jsdelivr.net; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <title>ניהול קניבר</title>
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#17151f">
   <link rel="icon" href="icon-192.png?v=2">
   <link rel="apple-touch-icon" href="icon-192.png?v=2">
-  <link rel="stylesheet" href="style.css?v=116">
+  <link rel="stylesheet" href="style.css?v=117">
   <!-- Every script carries the same number, here and in app.js below: raise them all together, so that no phone keeps
        an old module beside a new one. A new module gets a line here. -->
   <script type="importmap">
   { "imports": {
-    "./aside.js": "./aside.js?v=243",
-    "./auth.js": "./auth.js?v=243",
-    "./charts.js": "./charts.js?v=243",
-    "./config.js": "./config.js?v=243",
-    "./const.js": "./const.js?v=243",
-    "./credits.js": "./credits.js?v=243",
-    "./dialog.js": "./dialog.js?v=243",
-    "./dom.js": "./dom.js?v=243",
-    "./fileview.js": "./fileview.js?v=243",
-    "./filters.js": "./filters.js?v=243",
-    "./gmail.js": "./gmail.js?v=243",
-    "./history.js": "./history.js?v=243",
-    "./identity.js": "./identity.js?v=243",
-    "./importer.js": "./importer.js?v=243",
-    "./income.js": "./income.js?v=243",
-    "./invoices.js": "./invoices.js?v=243",
-    "./labels.js": "./labels.js?v=243",
-    "./meat.js": "./meat.js?v=243",
-    "./meattab.js": "./meattab.js?v=243",
-    "./month.js": "./month.js?v=243",
-    "./monthtab.js": "./monthtab.js?v=243",
-    "./names.js": "./names.js?v=243",
-    "./nav.js": "./nav.js?v=243",
-    "./package.js": "./package.js?v=243",
-    "./panel.js": "./panel.js?v=243",
-    "./orderpage.js": "./orderpage.js?v=243",
-    "./orders.js": "./orders.js?v=243",
-    "./pay.js": "./pay.js?v=243",
-    "./paytab.js": "./paytab.js?v=243",
-    "./people.js": "./people.js?v=243",
-    "./peoplesync.js": "./peoplesync.js?v=243",
-    "./phone.js": "./phone.js?v=243",
-    "./platlines.js": "./platlines.js?v=243",
-    "./products.js": "./products.js?v=243",
-    "./read.js": "./read.js?v=243",
-    "./reader.js": "./reader.js?v=243",
-    "./reports.js": "./reports.js?v=243",
-    "./safe.js": "./safe.js?v=243",
-    "./scan.js": "./scan.js?v=243",
-    "./settings.js": "./settings.js?v=243",
-    "./shell.js": "./shell.js?v=243",
-    "./staffadmin.js": "./staffadmin.js?v=243",
-    "./state.js": "./state.js?v=243",
-    "./store.js": "./store.js?v=243",
-    "./supplierpage.js": "./supplierpage.js?v=243",
-    "./suppliers.js": "./suppliers.js?v=243",
-    "./tables.js": "./tables.js?v=243",
-    "./whatsapp.js": "./whatsapp.js?v=243",
-    "./widgets.js": "./widgets.js?v=243"
+    "./aside.js": "./aside.js?v=244",
+    "./auth.js": "./auth.js?v=244",
+    "./charts.js": "./charts.js?v=244",
+    "./config.js": "./config.js?v=244",
+    "./const.js": "./const.js?v=244",
+    "./credits.js": "./credits.js?v=244",
+    "./dialog.js": "./dialog.js?v=244",
+    "./dom.js": "./dom.js?v=244",
+    "./fileview.js": "./fileview.js?v=244",
+    "./filters.js": "./filters.js?v=244",
+    "./gmail.js": "./gmail.js?v=244",
+    "./history.js": "./history.js?v=244",
+    "./identity.js": "./identity.js?v=244",
+    "./importer.js": "./importer.js?v=244",
+    "./income.js": "./income.js?v=244",
+    "./invoices.js": "./invoices.js?v=244",
+    "./labels.js": "./labels.js?v=244",
+    "./meat.js": "./meat.js?v=244",
+    "./meattab.js": "./meattab.js?v=244",
+    "./month.js": "./month.js?v=244",
+    "./monthtab.js": "./monthtab.js?v=244",
+    "./names.js": "./names.js?v=244",
+    "./nav.js": "./nav.js?v=244",
+    "./package.js": "./package.js?v=244",
+    "./panel.js": "./panel.js?v=244",
+    "./orderpage.js": "./orderpage.js?v=244",
+    "./orders.js": "./orders.js?v=244",
+    "./pay.js": "./pay.js?v=244",
+    "./paytab.js": "./paytab.js?v=244",
+    "./people.js": "./people.js?v=244",
+    "./peoplesync.js": "./peoplesync.js?v=244",
+    "./phone.js": "./phone.js?v=244",
+    "./platlines.js": "./platlines.js?v=244",
+    "./products.js": "./products.js?v=244",
+    "./read.js": "./read.js?v=244",
+    "./reader.js": "./reader.js?v=244",
+    "./reports.js": "./reports.js?v=244",
+    "./safe.js": "./safe.js?v=244",
+    "./scan.js": "./scan.js?v=244",
+    "./settings.js": "./settings.js?v=244",
+    "./shell.js": "./shell.js?v=244",
+    "./staffadmin.js": "./staffadmin.js?v=244",
+    "./state.js": "./state.js?v=244",
+    "./store.js": "./store.js?v=244",
+    "./supplierpage.js": "./supplierpage.js?v=244",
+    "./suppliers.js": "./suppliers.js?v=244",
+    "./tables.js": "./tables.js?v=244",
+    "./whatsapp.js": "./whatsapp.js?v=244",
+    "./widgets.js": "./widgets.js?v=244"
   } }
   </script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <div id="app"></div>
-  <script type="module" src="app.js?v=243"></script>
+  <script type="module" src="app.js?v=244"></script>
 </body>
 </html>

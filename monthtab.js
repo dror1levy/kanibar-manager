@@ -65,7 +65,7 @@ const SHIFTS = { kitchen: [['בוקר', '10:30', '17:00'], ['ערב', '17:00', '
 /** The hours of several days, in the wages tab where they were written; paid ones are in the payments there. */
 function toWages(x) {
   const w = data.pay.work[x.id], paid = isPaid(data.pay, x.id);
-  Object.assign(ui, { tab: 'pay', payPerson: x.who, payAll: null, calForm: null, calDay: null, payForm: paid || !w ? null : { kind: 'work', id: x.id, date: w.date, end: w.end ?? '', from: '', to: '', hours: String(w.hours) } });
+  Object.assign(ui, { tab: 'pay', payPerson: x.who, payAll: null, payMonth: x.date.slice(0, 7), calForm: null, calDay: null, payForm: paid || !w ? null : { kind: 'work', id: x.id, date: w.date, end: w.end ?? '', from: '', to: '', hours: String(w.hours) } });
   render(); scrollTo(0, 0);
 }
 

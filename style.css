@@ -970,6 +970,12 @@ table.staff select, .staff-add select { width: auto; min-height: 40px; }
 .pay-switch[aria-checked=true] { color: var(--ok); }
 .pay-switch[aria-checked=true] i { background: var(--ok); }
 .pay-switch[aria-checked=true] i::after { inset-inline-start: 19px; }
+.pay-lines tr:has(+ .pay-tips) td { border-bottom: 0; padding-bottom: 2px; }
+.pay-tips td { padding-top: 0; }
+.pay-tips td > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 14px; }
+.pay-tips label { display: inline-flex; align-items: center; gap: 8px; }
+.pay-lines .pay-tips label input { width: 110px; min-width: 0; max-width: 110px; padding: 6px 10px; }
+.pay-lines bdi { white-space: nowrap; }
 .pay-tick { width: 36px; }
 .pay-tick input { width: 20px; height: 20px; display: block; }
 .pay-form { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 14px; }
@@ -1009,6 +1015,8 @@ table.staff select, .staff-add select { width: auto; min-height: 40px; }
 /* The calendar tab: the month in squares, everyone who worked in a colour of their own (owner, 2026-12-31) */
 .cal-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .cal-bar h2 { font-size: 20px; margin: 0; }
+.pay-row .pay-others { grid-column: 1 / -1; }
+.card.pay-others { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .cal-bar button { min-width: 44px; min-height: 44px; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 14px; }
 .cal-dow { background: #faf9f6; color: var(--muted); font-size: 13px; font-weight: 600; text-align: center; padding: 6px 0; }
