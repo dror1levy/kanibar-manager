@@ -25,6 +25,8 @@ header h1 { display: flex; align-items: center; gap: 10px; }
 header h1::before { content: ""; flex: none; width: 34px; height: 34px; border-radius: 9px; background: url("icon-192.png?v=2") center / cover; }
 header .actions { display: flex; gap: 8px; }
 nav { flex-basis: 100%; display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+/* In a narrow window on a computer every tab is seen: a second row, not past the edge. */
+@media (min-width: 641px) { nav { flex-wrap: wrap; } }
 .tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; white-space: nowrap; }
 .tab.on { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
