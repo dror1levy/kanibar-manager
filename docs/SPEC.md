@@ -219,6 +219,8 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
 - **The table** (owner, 2026-12-28; `ledger`): a row for each day of work: its date and time, hours, rate, sum, when it was paid and
   who paid (`by`, free text). What is not known shows as "—". The rows of a payment add up to it; what was paid beside its hours is a row of its own. Each employee's page has
   their own, and the sub-tab "כל התשלומים" has everyone's together by the day paid, with a total for each month.
+- **Who left** (`gone`, "כבר לא עובד" in their details): their hours and payments stay, here and in the calendar. They are not offered for new
+  shifts, and stay in the list while they are owed anything.
 - **Time to pay:** when the oldest unpaid day is as old as the employee's interval (`every`: 7, 14, 30; 0 is irregular, never marked).
 
 ## Calendar (יומן)
@@ -228,8 +230,13 @@ Asked by the owner on 2026-12-31. The rules are in `month.js`, the screen in `mo
 - **Only what was worked:** the hours in the wages (`pay.work`, and the copies in `pay.paid`), never the shift schedule of the
   employees' app read directly (owner, 2026-12-31: it was not in use yet). A day with no hours there is empty. Hours of several days together are listed
   under the calendar, since no one day is known for them.
-- **Roles:** the employee's role in the settings (linked in the wages, or the only one of the same name), unless the wages
-  have one (`pay.people[id].role`), which the tab asks for when there is none.
+- **Times** (owner, 2026-12-31): under each name, from when to when; only the number of hours when no times were written, with ≈ while they are half of two days' total, to be checked.
+- **Adding and changing** (owner, 2026-12-31): a day pressed opens over the page. A person pressed there is added with their role,
+  a usual shift or typed times; hours already there are changed the same way. These are the wages' own rows, so both tabs always agree.
+  Changing hours that were paid keeps the sum paid and moves the difference to the next payment, after asking; paid hours are not removed here.
+- **Roles** (owner, 2026-12-31): each employee is a cook, a waiter or both (`pay.people[id].role`, set under the calendar; without it, the
+  role in the settings, linked in the wages or by the only same name). Adding a shift asks for the role only when it is both or not known.
+  Each day's hours keep their own (`role` in `pay.work`); older hours without one go by the employee's, and of who is both show "בלי תפקיד".
 - **Colours:** everyone has their own, given once and kept (`pay.colors`: person → number, `.cal-c0` to `.cal-c9`).
 
 ## Reading

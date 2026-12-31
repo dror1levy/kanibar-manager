@@ -2,7 +2,7 @@
 // and nothing else (owner, 2026-12-31: what was in practice, not the schedule of the employees' app). Pure: no page
 // and no Drive, so tests/month.test.js can run them.
 
-import { plusDays, sundayOf } from './pay.js';
+import { payments, plusDays, sundayOf } from './pay.js';
 
 /** The roles in the order they are shown in a day. 'other': nobody said what they do. */
 export const ROLE_TEXT = { kitchen: 'טבח', service: 'מלצר', manager: 'מנהל', other: 'בלי תפקיד' };
@@ -17,9 +17,10 @@ export function weeksOf(month) {
 }
 
 /**
- * The month: {days: {date: [{who, name, role, from, to, hours}]}, loose: [{who, name, date, end, hours}] (the hours of
+ * The month: {days: {date: [{id (of the hours in the wages), who, name, role, from, to, hours, check?}]}, loose: [{id, who, name, date, end, hours}] (the hours of
  * several days together, which no one day can show), people: {who: {name, role}}}. [roles]: {who: role} from the
- * settings' employees, for those with no role of their own in the wages.
+ * settings' employees. The role written on the hours themselves comes first: the same person may be a cook one day and a
+ * waiter the next (owner, 2026-12-31).
  */
 export function monthView(pay, roles, month) {
   const people = {}, days = {}, loose = [];
@@ -27,18 +28,44 @@ export function monthView(pay, roles, month) {
   // A payment keeps its own copy of the hours it covered, as they were paid.
   const all = new Map(Object.entries(pay.work).filter(([, w]) => !w.off));
   for (const p of Object.values(pay.paid)) for (const l of p.lines) all.set(l.id, { ...l, person: p.person });
-  for (const w of all.values()) {
+  for (const [id, w] of all) {
     const p = pay.people[w.person];
     if (!p || w.date > last || (w.end || w.date) < first) continue;
-    const name = p.name.trim(), role = [p.role, roles[w.person]].find((r) => ROLE_TEXT[r]) ?? 'other';
+    const name = p.name.trim(), own = pay.work[id]?.role ?? w.role, role = [own, ...(p.role === 'both' ? [] : [p.role, roles[w.person]])].find((r) => ROLE_TEXT[r]) ?? 'other';
     people[w.person] = { name, role };
-    if (w.end && w.end !== w.date) loose.push({ who: w.person, name, date: w.date, end: w.end, hours: w.hours });
-    else (days[w.date] ??= []).push({ who: w.person, name, role, from: w.from ?? '', to: w.to ?? '', hours: w.hours });
+    if (w.end && w.end !== w.date) loose.push({ id, who: w.person, name, date: w.date, end: w.end, hours: w.hours });
+    else (days[w.date] ??= []).push({ id, who: w.person, name, role, from: w.from ?? '', to: w.to ?? '', hours: w.hours, ...(w.check ? { check: w.check } : {}) });
   }
   const by = (a, b) => a.name.localeCompare(b.name, 'he');
   for (const list of Object.values(days)) list.sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.from.localeCompare(b.from) || by(a, b));
   loose.sort((a, b) => a.date.localeCompare(b.date) || by(a, b));
   return { days, loose, people };
+}
+
+/** What an employee may be: 'kitchen', 'service', 'both' (asked on every shift), or null when nobody said; a manager's
+ *  shifts are asked for too. Set in the calendar, otherwise by the settings' employees ([usual]). */
+export const roleOf = (person, usual) => [person?.role, usual].find((r) => ['kitchen', 'service', 'both'].includes(r)) ?? null;
+const lineOf = (pay, id) => Object.values(pay.paid).flatMap((p) => p.lines).find((l) => l.id === id);
+export const isPaid = (pay, id) => !!lineOf(pay, id);
+/**
+ * Writes a day's hours from the calendar into the wages: [w] {person, date, role, from?, to?, hours}, new or in place of [id].
+ * Hours a payment covered are corrected in the payment's copy too, at the rate they were paid by; the sum that was paid
+ * stays, so what is missing or left over goes on to the next payment. Returns by how much what is owed changed by that.
+ */
+export function putHours(pay, id, w) {
+  const line = lineOf(pay, id), was = pay.work[id], owed = () => payments(pay, w.person).at(-1)?.after ?? 0, before = owed();
+  if (was || !line) pay.work[id] = { ...w, ...(was?.src ? { src: was.src, edited: true } : {}) };
+  if (line) {
+    for (const k of ['from', 'to', 'check', 'role']) delete line[k];
+    Object.assign(line, { hours: w.hours, role: w.role }, w.from && w.to ? { from: w.from, to: w.to } : {});
+  }
+  return Math.round((owed() - before) * 100) / 100;
+}
+/** Takes hours off. One that came from the schedule is kept as removed, or it would come again. False: they were paid. */
+export function dropHours(pay, id) {
+  if (isPaid(pay, id)) return false;
+  if (pay.work[id]?.src) pay.work[id].off = true; else delete pay.work[id];
+  return true;
 }
 
 /** The role of each employee of the wages, from the settings' list ([{id, name, role}], [id] the hash the wages keep):

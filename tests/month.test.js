@@ -1,6 +1,6 @@
 // The rules of the calendar tab, with invented people: deno test tests/
-import { giveColors, monthView, plusMonths, rolesFrom, shortNames, weeksOf } from '../month.js';
-import { emptyPay } from '../pay.js';
+import { dropHours, giveColors, monthView, plusMonths, putHours, roleOf, rolesFrom, shortNames, weeksOf } from '../month.js';
+import { emptyPay, payments, unpaid } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
 const some = () => ({ ...emptyPay(), people: { a: { name: 'אלף', role: 'service' }, b: { name: 'בית' }, c: { name: 'גימל' } } });
@@ -25,6 +25,12 @@ Deno.test('hours that were paid stay as they were paid, once', () => {
   const view = monthView(pay, {}, '2026-03');
   same([view.days['2026-03-02'].map((x) => x.hours), view.days['2026-03-03'].map((x) => x.hours)], [[6], [5]]);
 });
+Deno.test('the times come along, and the mark of a guess', () => {
+  const pay = some();
+  pay.work = { 1: { person: 'a', date: '2026-03-02', from: '10:30', to: '17:00', hours: 6.5 }, 2: { person: 'a', date: '2026-03-03', hours: 8, check: 'half' } };
+  const { days } = monthView(pay, {}, '2026-03'), pick = (d) => { const { from, to, hours, check } = days[d][0]; return [from, to, hours, check ?? null]; };
+  same([pick('2026-03-02'), pick('2026-03-03')], [['10:30', '17:00', 6.5, null], ['', '', 8, 'half']]);
+});
 Deno.test('hours of several days are apart, in every month they touch', () => {
   const pay = some();
   pay.work = { 1: { person: 'b', date: '2026-03-30', end: '2026-04-02', hours: 20 } };
@@ -39,4 +45,29 @@ Deno.test('a colour stays, a new one is the least used; a short name only when i
   const colors = { a: 1 };
   same([giveColors(colors, ['a', 'b', 'c', 'd'], 3), colors, giveColors(colors, ['a'], 3)], [true, { a: 1, b: 0, c: 2, d: 0 }, false]);
   same(shortNames({ a: { name: 'אלף לוי' }, b: { name: 'בית לוי' }, c: { name: 'בית כהן' } }), { a: 'אלף', b: 'בית לוי', c: 'בית כהן' });
+});
+Deno.test('the role is of the hours: a cook one day, a waiter the next, both in one day', () => {
+  const pay = some();
+  putHours(pay, '1', { person: 'a', date: '2026-03-02', role: 'kitchen', hours: 6 });
+  putHours(pay, '2', { person: 'a', date: '2026-03-02', role: 'service', hours: 5 });
+  putHours(pay, '3', { person: 'a', date: '2026-03-04', role: 'service', hours: 5 });
+  same(names(monthView(pay, {}, '2026-03'), '2026-03-02'), ['אלף kitchen', 'אלף service']);
+  same(unpaid(pay, 'a').length, 3);
+});
+Deno.test('changed hours that were paid keep the sum, and the difference is owed; they are not removed', () => {
+  const pay = some();
+  pay.work = { 1: { person: 'a', date: '2026-03-02', hours: 6, check: 'half' }, 2: { person: 'a', date: '2026-03-03', hours: 6, src: 'shift' } };
+  pay.paid = { p: { person: 'a', date: '2026-03-05', at: 1, amount: 240, lines: [{ id: '1', date: '2026-03-02', hours: 6, rate: 40, check: 'half' }] } };
+  same(putHours(pay, '1', { person: 'a', date: '2026-03-02', role: 'kitchen', from: '10:00', to: '16:00', hours: 6 }), 0);
+  same(putHours(pay, '1', { person: 'a', date: '2026-03-02', role: 'kitchen', from: '10:00', to: '18:00', hours: 8 }), 80);
+  same([pay.paid.p.amount, payments(pay, 'a')[0].after, pay.paid.p.lines[0].check ?? null, pay.work[1].hours], [240, 80, null, 8]);
+  same([dropHours(pay, '1'), dropHours(pay, '2'), pay.work[2].off, Object.keys(monthView(pay, {}, '2026-03').days)], [false, true, true, ['2026-03-02']]);
+});
+Deno.test('what an employee may be; hours of who is both have no role until one is given', () => {
+  same([roleOf({ role: 'both' }, 'kitchen'), roleOf({}, 'service'), roleOf({}, 'manager'), roleOf({ role: 'kitchen' }, 'service'), roleOf({})], ['both', 'service', null, 'kitchen', null]);
+  const pay = some();
+  pay.people.b.role = 'both';
+  pay.work = { 1: { person: 'b', date: '2026-03-02', hours: 6 }, 2: { person: 'b', date: '2026-03-03', hours: 6, role: 'service' } };
+  const view = monthView(pay, { b: 'kitchen' }, '2026-03');
+  same([names(view, '2026-03-02'), names(view, '2026-03-03')], [['בית other'], ['בית service']]);
 });

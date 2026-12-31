@@ -4,8 +4,8 @@
 // data.pay = {
 //   people: {id: {name, every (days between payments, 0 = not regular), rates: {date: ₪ an hour from that date},
 //                 since (the first day followed), staff (hash of the employees' app key), synced (last week taken), gone,
-//                 role? (set in the calendar tab, for who has none in the settings)}},
-//   work: {id: {person, date, end?, from?, to?, hours, src?: 'shift', edited?, off?,
+//                 role? ('kitchen', 'service' or 'both'; set in the calendar tab, before the one in the settings)}},
+//   work: {id: {person, date, end?, from?, to?, hours, role? (of these hours), src?: 'shift', edited?, off?,
 //                check? ('half': a guess, half of two days' total; to be checked)}},
 //   paid: {id: {person, date, at, amount, how, by (who paid), note, close, lines: [{id, date, end?, from?, to?, hours, rate}]}},
 //   colors: {who: number} (the calendar tab's)
