@@ -122,3 +122,9 @@ Deno.test('hours paid with no rate: the sum divided by them, to the agora', () =
   const rows = ledger(pay, 'a');
   same([rows.map((r) => r.about), rows[0].rate, Math.round(rows.reduce((n, r) => n + r.sum, 0) * 100) / 100], [[true, true, true], 41.67, 1000]);
 });
+Deno.test('a day that is half of two days\' total stays marked, unpaid and paid', () => {
+  const pay = one('2026-03-15', '2026-03-16'); pay.work.w15.check = 'half';
+  same(payable(pay, 'a').map((l) => l.check ?? null), ['half', null]);
+  pays(pay, 'p', '2026-03-17', 640, ['w15', 'w16']);
+  same(ledger(pay, 'a').map((r) => r.check ?? null), ['half', null]);
+});

@@ -4,7 +4,8 @@
 // data.pay = {
 //   people: {id: {name, every (days between payments, 0 = not regular), rates: {date: ₪ an hour from that date},
 //                 since (the first day followed), staff (hash of the employees' app key), synced (last week taken), gone}},
-//   work: {id: {person, date, end?, from?, to?, hours, src?: 'shift', edited?, off?}},
+//   work: {id: {person, date, end?, from?, to?, hours, src?: 'shift', edited?, off?,
+//                check? ('half': a guess, half of two days' total; to be checked)}},
 //   paid: {id: {person, date, at, amount, how, by (who paid), note, close, lines: [{id, date, end?, from?, to?, hours, rate}]}},
 // }
 // Everything is a map by id, so the merge with Drive (merge3) joins what two devices added. A payment holds a copy of
@@ -78,7 +79,7 @@ export function ledger(pay, pid) {
     const of = { pay: p.id, person: p.person, paidOn: p.date, by: p.by ?? '', how: p.how, note: p.note ?? '' };
     if (!p.lines.length) return [{ ...of, kind: p.close ? 'none' : 'advance', sum: p.amount }];
     const about = p.due == null ? p.amount / hoursIn(p.lines) : null;
-    const rows = [...p.lines].sort(byDate).map((l) => { const rate = about == null ? l.rate : round(about); return { ...of, kind: 'work', date: l.date, end: l.end, from: l.from, to: l.to, hours: l.hours, rate, about: about != null, sum: round(l.hours * (about ?? l.rate)) }; });
+    const rows = [...p.lines].sort(byDate).map((l) => { const rate = about == null ? l.rate : round(about); return { ...of, kind: 'work', date: l.date, end: l.end, from: l.from, to: l.to, hours: l.hours, check: l.check, rate, about: about != null, sum: round(l.hours * (about ?? l.rate)) }; });
     const gap = round(p.amount - rows.reduce((n, r) => n + r.sum, 0));
     // Agorot lost in dividing a sum by its hours belong to the last day, not to a row of their own.
     if (gap && about != null) rows.at(-1).sum = round(rows.at(-1).sum + gap);
