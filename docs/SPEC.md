@@ -212,7 +212,8 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
   removed (`off`). The link is a hash of the person's key (their first link's, `person`), never the key itself.
   Hours given as one total for two days are divided half and half, and each day is marked `check: 'half'` (owner, 2026-12-31): the
   screen says they are automatic and need checking, until the day is saved by hand. A payment keeps the mark in its copy.
-- **Rates** (`rates`: date → ₪ an hour from that date): hours × rate and nothing more. No overtime, breaks, travel or tax.
+- **Rates** (`rates`: date → ₪ an hour from that date): hours × rate and nothing more. A rate can be for a day of work instead
+  (`daily`, under the same date; owner, 2026-12-31): then a day is paid once however many shifts it has. No overtime, breaks, travel or tax.
 - **A payment** (`pay.paid`) covers the hours ticked and keeps a copy of them with their rate (`lines`), so later changes
   never alter it. With no hours it is an advance, or, with `close`, wages whose hours were not written down (shown as such, never set off). Paid less or more than due: the rest carries to the next payment, or, by
   the owner's choice, is closed (`close`). Hours with no rate: the sum is typed, and nothing carries.
@@ -221,7 +222,7 @@ rates and payments are only in `data.pay` (Drive), never in the code; the employ
   their own, and the sub-tab "כל התשלומים" has everyone's together by the day paid, with a total for each month.
 - **Who left** (`gone`, "כבר לא עובד" in their details): their hours and payments stay, here and in the calendar. They are not offered for new
   shifts, and stay in the list while they are owed anything.
-- **Time to pay:** when the oldest unpaid day is as old as the employee's interval (`every`: 7, 14, 30; 0 is irregular, never marked).
+- **Time to pay:** when the oldest unpaid day is as old as the employee's interval (`every`: 1, 7, 14, 30; 0 is irregular, never marked).
 
 ## Calendar (יומן)
 
