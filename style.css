@@ -25,6 +25,8 @@ header h1 { display: flex; align-items: center; gap: 10px; }
 header h1::before { content: ""; flex: none; width: 34px; height: 34px; border-radius: 9px; background: url("icon-192.png?v=2") center / cover; }
 header .actions { display: flex; gap: 8px; }
 nav { flex-basis: 100%; display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+/* In a narrow window on a computer every tab is seen: a second row, not past the edge. */
+@media (min-width: 641px) { nav { flex-wrap: wrap; } }
 .tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; white-space: nowrap; }
 .tab.on { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
@@ -938,6 +940,10 @@ table.staff select, .staff-add select { width: auto; min-height: 40px; }
 
 /* The wages tab */
 .pay { max-width: 760px; margin: 0 auto; }
+/* The wages' own two parts, inside a part of the people tab: not a second row of tabs. */
+.pay .sub-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 0; max-width: 360px; margin: 0 0 12px; padding: 4px; border: 0; border-radius: 14px; background: #e6e2d8; }
+.pay .sub-tabs button { border: 0; border-radius: 11px; min-height: 44px; margin: 0; padding: 0 4px; color: var(--text); }
+.pay .sub-tabs button.on { background: var(--card); box-shadow: none; font-weight: 700; }
 .pay-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }
 .pay-bar button:not(.link) { min-height: 44px; }
 .pay-error { color: var(--warn); }

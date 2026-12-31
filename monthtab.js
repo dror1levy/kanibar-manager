@@ -53,7 +53,7 @@ export function monthTab() {
     h('div', { class: 'cal-bar' }, h('button', { 'aria-label': 'החודש הקודם', onclick: to(-1) }, '→'),
       h('h2', {}, `${MONTHS_FULL[+month.slice(5) - 1]} ${month.slice(0, 4)}`), h('button', { 'aria-label': 'החודש הבא', disabled: month >= now.slice(0, 7), onclick: to(1) }, '←')),
     h('div', { class: 'cal-grid' }, WEEKDAYS.map((d) => h('div', { class: 'cal-dow' }, d)), weeksOf(month).flatMap((w) => [0, 1, 2, 3, 4, 5, 6].map((i) => square(plusDays(w, i))))),
-    Object.keys(view.people).length ? null : h('p', { class: 'muted center' }, 'אין שעות רשומות בחודש הזה. הלוח מציג את השעות שנרשמו בטאב "שכר".'),
+    Object.keys(view.people).length ? null : h('p', { class: 'muted center' }, 'אין שעות רשומות בחודש הזה. הלוח מציג את השעות שנרשמו תחת "שכר".'),
     view.loose.length ? h('div', { class: 'card' }, h('h2', {}, 'שעות של כמה ימים יחד'), h('p', { class: 'muted small' }, 'נרשמו בשכר בלי פירוט לפי יום, אז הן לא מופיעות בלוח.'),
       view.loose.map((x) => h('div', { class: 'item' }, h('span', { class: color(x.who) }, x.name), h('span', {}, `${dm(x.date)} עד ${dm(x.end)}, ${hours(x.hours)} `, h('button', { class: 'link small', onclick: () => toWages(x) }, 'עריכה בשכר'))))) : null,
     rolesCard(pay, roles, view, color),
@@ -105,7 +105,7 @@ function hoursForm(date, pay, color) {
     save(); render();
   };
   const remove = () => {
-    if (!dropHours(own(), f.id)) return missing('היום הזה כלול בתשלום שנרשם. כדי להסיר אותו צריך קודם למחוק את התשלום בטאב שכר.');
+    if (!dropHours(own(), f.id)) return missing('היום הזה כלול בתשלום שנרשם. כדי להסיר אותו צריך קודם למחוק את התשלום תחת "שכר".');
     ui.calForm = null; save(); render();
   };
   const field = (key, label, attrs) => h('label', {}, h('span', {}, label), h('input', { autocomplete: 'off', ...attrs, id: 'cal-' + key, value: f[key], oninput: (e) => {

@@ -3,7 +3,7 @@
 import { asideDocs, passFilters } from './aside.js';
 import { signIn } from './auth.js';
 import { CONFIG } from './config.js';
-import { ASIDE_TABS, MONTHS, REPORT_TABS } from './const.js';
+import { ASIDE_TABS, MONTHS, PEOPLE_TABS, REPORT_TABS } from './const.js';
 import { dialog } from './dialog.js';
 import { caretOf, h, icon, SCROLLERS } from './dom.js';
 import { compareView } from './fileview.js';
@@ -13,7 +13,7 @@ import { importFiles, inAndroidApp, newInvoice, takeInbox, WA_SCREEN } from './i
 import { income } from './income.js';
 import { view } from './invoices.js';
 import { meatTab } from './meattab.js';
-import { goTab, navTabs, subTabs, syncState } from './nav.js';
+import { goTab, navTabs, peopleTabs, subTabs, syncState, tabOn } from './nav.js';
 import { exportCsv, packageCard, filing } from './package.js';
 import { viewer } from './panel.js';
 import { monthTab } from './monthtab.js';
@@ -52,7 +52,7 @@ export function render() {
     ui.busy ? progress() : null,
     elsewhere(),
     !ui.token ? signInCard() : null,
-    ...(data.invoices.length ? [['list', 'check', 'skipped', 'deleted', 'suppliers', 'grid'].includes(ui.tab) ? subTabs(all) : null, ['suppliers', 'products', 'meat', 'people', 'pay', 'month', 'settings'].includes(ui.tab) ? null : filters(all), ui.tab === 'list' && ui.pkg && shownReport() !== 'all' ? packageCard(all) : null, body(rows, all)] : [ui.token && !ui.busy ? h('div', { class: 'card center' }, h('p', {}, 'עדיין אין חשבוניות. לחץ "סרוק את המייל" כדי למצוא את כל החשבוניות במייל.')) : null]),
+    ...(data.invoices.length ? [['list', 'check', 'skipped', 'deleted', 'suppliers', 'grid'].includes(ui.tab) ? subTabs(all) : PEOPLE_TABS.includes(ui.tab) ? peopleTabs(all) : null, ['suppliers', 'products', 'meat', 'people', 'pay', 'month', 'settings'].includes(ui.tab) ? null : filters(all), ui.tab === 'list' && ui.pkg && shownReport() !== 'all' ? packageCard(all) : null, body(rows, all)] : [ui.token && !ui.busy ? h('div', { class: 'card center' }, h('p', {}, 'עדיין אין חשבוניות. לחץ "סרוק את המייל" כדי למצוא את כל החשבוניות במייל.')) : null]),
     ui.psheet ? phoneSheet(all) : null,
     phone && ui.toast ? phoneToast() : null,
     ui.dialog ? dialog() : null,
@@ -97,7 +97,7 @@ function header(all) {
           h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, onchange: (e) => { e.target.closest('details').open = false; importFiles([...e.target.files]); } })))) : null) : null,
     phone ? h('button', { class: 'ph-icon', 'aria-label': 'ייצוא וכלים', onclick: () => openSheet('tools') }, '⋮') : null,
     data.invoices.length && !phone ? h('nav', {},
-      navTabs(all).map(([id, label]) => h('button', { class: ui.tab === id || (id === 'list' && ['check', 'skipped', 'deleted'].includes(ui.tab)) || (id === 'suppliers' && ui.tab === 'grid') ? 'tab on' : 'tab', onclick: () => { goTab(id, all); render(); } }, label))) : null,
+      navTabs(all).map(([id, label]) => h('button', { class: tabOn(id) ? 'tab on' : 'tab', onclick: () => { goTab(id, all); render(); } }, label))) : null,
   );
 }
 

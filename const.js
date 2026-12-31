@@ -59,6 +59,8 @@ export const UNCOUNTED_TYPES = ['delivery_note', 'payment_request'];
 // that a document waiting in another report is not missed.
 export const ASIDE_TABS = ['check', 'skipped', 'deleted'];
 export const REPORT_TABS = ['list', 'summary', ...ASIDE_TABS];
+/** The parts of the people tab, its own tab until 2026-12-31: the calendar (first), the wages, and the chats' messages and tasks. */
+export const PEOPLE_TABS = ['month', 'pay', 'people'];
 export const WEEKDAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 // Approving all of a supplier's invoices: offered once, under the supplier's group, and not on each invoice's row.
 export const WHOLE_SUPPLIER = 'אשר את כל הספק';
