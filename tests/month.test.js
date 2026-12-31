@@ -1,5 +1,5 @@
 // The rules of the calendar tab, with invented people: deno test tests/
-import { dropHours, giveColors, lastRole, monthView, plusMonths, putHours, rolesFrom, shortNames, weeksOf } from '../month.js';
+import { dropHours, giveColors, monthView, plusMonths, putHours, roleOf, rolesFrom, shortNames, weeksOf } from '../month.js';
 import { emptyPay, payments, unpaid } from '../pay.js';
 
 const same = (got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) throw new Error(`\n got: ${a}\nwant: ${b}`); };
@@ -52,7 +52,7 @@ Deno.test('the role is of the hours: a cook one day, a waiter the next, both in 
   putHours(pay, '2', { person: 'a', date: '2026-03-02', role: 'service', hours: 5 });
   putHours(pay, '3', { person: 'a', date: '2026-03-04', role: 'service', hours: 5 });
   same(names(monthView(pay, {}, '2026-03'), '2026-03-02'), ['אלף kitchen', 'אלף service']);
-  same([lastRole(pay, 'a', '2026-03-05'), lastRole(pay, 'b', '2026-03-05', 'kitchen'), unpaid(pay, 'a').length], ['service', 'kitchen', 3]);
+  same(unpaid(pay, 'a').length, 3);
 });
 Deno.test('changed hours that were paid keep the sum, and the difference is owed; they are not removed', () => {
   const pay = some();
@@ -62,4 +62,12 @@ Deno.test('changed hours that were paid keep the sum, and the difference is owed
   same(putHours(pay, '1', { person: 'a', date: '2026-03-02', role: 'kitchen', from: '10:00', to: '18:00', hours: 8 }), 80);
   same([pay.paid.p.amount, payments(pay, 'a')[0].after, pay.paid.p.lines[0].check ?? null, pay.work[1].hours], [240, 80, null, 8]);
   same([dropHours(pay, '1'), dropHours(pay, '2'), pay.work[2].off, Object.keys(monthView(pay, {}, '2026-03').days)], [false, true, true, ['2026-03-02']]);
+});
+Deno.test('what an employee may be; hours of who is both have no role until one is given', () => {
+  same([roleOf({ role: 'both' }, 'kitchen'), roleOf({}, 'service'), roleOf({}, 'manager'), roleOf({ role: 'kitchen' }, 'service'), roleOf({})], ['both', 'service', null, 'kitchen', null]);
+  const pay = some();
+  pay.people.b.role = 'both';
+  pay.work = { 1: { person: 'b', date: '2026-03-02', hours: 6 }, 2: { person: 'b', date: '2026-03-03', hours: 6, role: 'service' } };
+  const view = monthView(pay, { b: 'kitchen' }, '2026-03');
+  same([names(view, '2026-03-02'), names(view, '2026-03-03')], [['בית other'], ['בית service']]);
 });

@@ -31,7 +31,7 @@ export function monthView(pay, roles, month) {
   for (const [id, w] of all) {
     const p = pay.people[w.person];
     if (!p || w.date > last || (w.end || w.date) < first) continue;
-    const name = p.name.trim(), own = pay.work[id]?.role ?? w.role, role = [own, p.role, roles[w.person]].find((r) => ROLE_TEXT[r]) ?? 'other';
+    const name = p.name.trim(), own = pay.work[id]?.role ?? w.role, role = [own, ...(p.role === 'both' ? [] : [p.role, roles[w.person]])].find((r) => ROLE_TEXT[r]) ?? 'other';
     people[w.person] = { name, role };
     if (w.end && w.end !== w.date) loose.push({ id, who: w.person, name, date: w.date, end: w.end, hours: w.hours });
     else (days[w.date] ??= []).push({ id, who: w.person, name, role, from: w.from ?? '', to: w.to ?? '', hours: w.hours, ...(w.check ? { check: w.check } : {}) });
@@ -42,11 +42,9 @@ export function monthView(pay, roles, month) {
   return { days, loose, people };
 }
 
-/** The role a person had last, the days up to [date] before the rest, or [usual] when none of their hours has one. */
-export function lastRole(pay, who, date, usual = null) {
-  const mine = Object.values(pay.work).filter((w) => w.person === who && w.role && !w.off).sort((a, b) => (a.date <= date) - (b.date <= date) || a.date.localeCompare(b.date));
-  return mine.at(-1)?.role ?? usual;
-}
+/** What an employee may be: 'kitchen', 'service', 'both' (asked on every shift), or null when nobody said; a manager's
+ *  shifts are asked for too. Set in the calendar, otherwise by the settings' employees ([usual]). */
+export const roleOf = (person, usual) => [person?.role, usual].find((r) => ['kitchen', 'service', 'both'].includes(r)) ?? null;
 const lineOf = (pay, id) => Object.values(pay.paid).flatMap((p) => p.lines).find((l) => l.id === id);
 export const isPaid = (pay, id) => !!lineOf(pay, id);
 /**

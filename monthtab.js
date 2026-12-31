@@ -3,8 +3,8 @@
 // hours, which are the wages' own (data.pay). The rules are in month.js.
 
 import { MONTHS_FULL, WEEKDAYS } from './const.js';
-import { fmtQty, h, money, uid } from './dom.js';
-import { dropHours, giveColors, isPaid, lastRole, monthView, plusMonths, putHours, ROLE_TEXT, rolesFrom, shortNames, weeksOf } from './month.js';
+import { fmtQty, fold, h, money, uid } from './dom.js';
+import { dropHours, giveColors, isPaid, monthView, plusMonths, putHours, roleOf, ROLE_TEXT, rolesFrom, shortNames, weeksOf } from './month.js';
 import { clashes, emptyPay, hoursOf, plusDays, typedNumber } from './pay.js';
 import { staffHash } from './paytab.js';
 import { call } from './staffadmin.js';
@@ -56,7 +56,7 @@ export function monthTab() {
     Object.keys(view.people).length ? null : h('p', { class: 'muted center' }, 'אין שעות רשומות בחודש הזה. הלוח מציג את השעות שנרשמו בטאב "שכר".'),
     view.loose.length ? h('div', { class: 'card' }, h('h2', {}, 'שעות של כמה ימים יחד'), h('p', { class: 'muted small' }, 'נרשמו בשכר בלי פירוט לפי יום, אז הן לא מופיעות בלוח.'),
       view.loose.map((x) => h('div', { class: 'item' }, h('span', { class: color(x.who) }, x.name), h('span', {}, `${dm(x.date)} עד ${dm(x.end)}, ${hours(x.hours)} `, h('button', { class: 'link small', onclick: () => toWages(x) }, 'עריכה בשכר'))))) : null,
-    rolesCard(view, color),
+    rolesCard(pay, roles, view, color),
     day ? daySheet(day, view.days[day] ?? [], { pay, color, roles }) : null);
 }
 const own = () => (data.pay = { ...emptyPay(), ...data.pay });
@@ -84,7 +84,7 @@ function daySheet(date, list, { pay, color, roles }) {
       list.length ? list.map(row) : h('p', { class: 'muted' }, 'אין שעות רשומות ביום הזה.'),
       f && !f.id ? hoursForm(date, pay, color) : null,
       f || date > today() ? null : h('div', { class: 'cal-add' }, h('strong', {}, 'הוספת עובד'),
-        h('div', { class: 'cal-team' }, team.map(([id, p]) => h('button', { class: color(id), onclick: () => open({ who: id, role: lastRole(pay, id, date, p.role ?? roles[id]), from: '', to: '', hours: '' }) }, '＋ ' + p.name)),
+        h('div', { class: 'cal-team' }, team.map(([id, p]) => h('button', { class: color(id), onclick: () => { const role = roleOf(p, roles[id]), known = role !== 'both' && !!role; open({ who: id, role: known ? role : null, known, from: '', to: '', hours: '' }); } }, '＋ ' + p.name)),
           h('button', { class: 'link small', onclick: () => { Object.assign(ui, { tab: 'pay', payPerson: null, calDay: null, payForm: { kind: 'person', name: '', every: '7', rate: '', since: date } }); render(); } }, 'עובד שלא ברשימה')))));
 }
 /** The hours of one person in the day: the role of this shift, a usual shift or typed times, or only how many hours. */
@@ -115,17 +115,22 @@ function hoursForm(date, pay, color) {
   } }));
   const pick = (on, label, act) => h('button', { class: on ? 'on' : '', 'aria-pressed': String(!!on), onclick: () => { act(); f.error = null; render(); } }, label);
   return h('div', { class: 'cal-form' }, h('span', { class: color(f.who) }, name), paid ? h('span', { class: 'muted small' }, ' כבר שולם') : null,
-    h('div', { class: 'cal-pick' }, ['kitchen', 'service'].map((r) => pick(f.role === r, ROLE_TEXT[r], () => { f.role = r; }))),
+    // Asked only of who may be both; for the others it is one press away.
+    f.known ? h('div', {}, h('span', { class: 'muted' }, ROLE_TEXT[f.role]), ' ', h('button', { class: 'link small', onclick: () => { f.known = false; render(); } }, 'תפקיד אחר'))
+      : h('div', { class: 'cal-pick' }, ['kitchen', 'service'].map((r) => pick(f.role === r, ROLE_TEXT[r], () => { if (f.role !== r && !f.id) Object.assign(f, { from: '', to: '' }); f.role = r; }))),
     SHIFTS[f.role] ? h('div', { class: 'cal-pick' }, SHIFTS[f.role].map(([label, from, to]) => pick(f.from === from && f.to === to, label, () => Object.assign(f, { from, to, hours: '' })))) : null,
     h('div', { class: 'cal-fields' }, field('from', 'משעה', { type: 'time' }), field('to', 'עד שעה', { type: 'time' }), field('hours', 'או סך שעות', { type: 'text', inputmode: 'decimal' })),
     f.error ? h('p', { class: 'pay-error', role: 'alert' }, f.error) : null,
     h('div', { class: 'cal-pick' }, h('button', { class: 'primary', onclick: store }, 'שמירה'), h('button', { onclick: () => { ui.calForm = null; render(); } }, 'ביטול'), f.id ? h('button', { class: 'danger', onclick: remove }, 'הסרה') : null));
 }
-/** Who nobody said is a cook or a waiter, asked here once; not before the settings' roles were looked for. */
-function rolesCard(view, color) {
-  const none = Object.entries(view.people).filter(([, p]) => p.role === 'other');
-  if (!none.length || !staff.list) return null;
-  const set = (id, role) => () => { data.pay = { ...data.pay, people: { ...data.pay.people, [id]: { ...data.pay.people[id], role } } }; save(); render(); };
-  return h('div', { class: 'card' }, h('h2', {}, 'מה התפקיד שלהם?'), none.map(([id, p]) => h('div', { class: 'item' }, h('span', { class: color(id) }, p.name),
-    h('span', { class: 'cal-pick' }, h('button', { onclick: set(id, 'kitchen') }, 'טבח'), h('button', { onclick: set(id, 'service') }, 'מלצר')))));
+/** What each employee is: a cook, a waiter, or both, and then every shift asks (owner, 2026-12-31). Open while someone has nothing set. */
+function rolesCard(pay, roles, view, color) {
+  // Who no longer works here is on it only in a month they worked.
+  const team = Object.entries(pay.people).filter(([id, p]) => !p.gone || view.people[id]).sort((a, b) => a[1].name.localeCompare(b[1].name, 'he'));
+  if (!team.length || !staff.list) return null;
+  const set = (id, role) => () => { own().people[id].role = role; save(); render(); };
+  const rows = team.map(([id, p]) => h('div', { class: 'item' }, h('span', { class: color(id) }, p.name),
+    h('span', { class: 'cal-pick' }, [['kitchen', 'טבח'], ['service', 'מלצר'], ['both', 'גם וגם']].map(([r, label]) => { const on = roleOf(p, roles[id]) === r; return h('button', { class: on ? 'on' : '', 'aria-pressed': String(on), 'aria-label': `${p.name}: ${label}`, onclick: set(id, r) }, label); }))));
+  const some = team.some(([id, p]) => !roleOf(p, roles[id]));
+  return some ? h('div', { class: 'card' }, h('h2', {}, 'מה התפקיד של כל עובד?'), rows) : fold('cal-roles', 'התפקידים של העובדים', rows);
 }

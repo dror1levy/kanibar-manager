@@ -67,14 +67,16 @@ function home() {
   const now = today(), list = people(), gone = people(true);
   const at = new Map([...list, ...gone].map(([id]) => [id, standing(pay(), id, now)]));
   const all = Object.keys(pay().people).flatMap((id) => payments(pay(), id)).sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
-  const month = now.slice(0, 7), here = list.map(([id]) => at.get(id));
+  const month = now.slice(0, 7), here = [...list, ...gone].map(([id]) => at.get(id));
+  // Who left and is still owed something stays in the list until it is settled.
+  const owing = ([id]) => at.get(id).lines.length > 0 || !!at.get(id).owed, left = gone.filter((x) => !owing(x)), shown = [...list, ...gone.filter(owing)];
   const add = h('button', { class: 'primary', onclick: () => open({ kind: 'person', name: '', every: '7', rate: '', since: sundayOf(now) }) }, '＋ הוספת עובדים');
   if (!list.length && !gone.length) return h('div', { class: 'card center' }, h('p', {}, 'כאן עוקבים אחרי השכר: כמה שעות כל עובד עבד, מה כבר שולם ועבור אילו ימים, ומה עוד מגיע לו.'),
     h('p', { class: 'muted small' }, 'הנתונים נשמרים רק ב-Drive של המסעדה. העובדים לא רואים אותם.'), add);
   const row = ([id, p]) => {
     const s = at.get(id);
     return h('button', { class: 'card pay-row', onclick: () => go(id) },
-      h('span', { class: 'pay-name' }, h('strong', {}, p.name), s.lines.some((l) => l.check) ? h('span', { class: 'badge pay-late' }, `${s.lines.filter((l) => l.check).length} ימים לבדיקת שעות`) : null, s.late ? h('span', { class: 'badge pay-late' }, 'הגיע הזמן לשלם') : null),
+      h('span', { class: 'pay-name' }, h('strong', {}, p.name), p.gone ? h('span', { class: 'muted small' }, 'כבר לא עובד') : null, s.lines.some((l) => l.check) ? h('span', { class: 'badge pay-late' }, `${s.lines.filter((l) => l.check).length} ימים לבדיקת שעות`) : null, s.late ? h('span', { class: 'badge pay-late' }, 'הגיע הזמן לשלם') : null),
       h('span', { class: 'pay-owed' }, s.owed == null ? h('span', { class: 'muted small' }, 'אין תעריף') : s.owed ? signed(s.owed) : h('span', { class: 'muted' }, 'אין חוב')),
       h('span', { class: 'muted small' }, s.lines.length ? `${hoursText(s.hours)} שלא שולמו, ${days(span(s.lines))}` : 'אין שעות שלא שולמו'),
       h('span', { class: 'muted small pay-last' }, s.last ? `תשלום אחרון: ${money(s.last.amount)} ב-${short(s.last.date)}` : 'עוד לא נרשם תשלום'));
@@ -86,8 +88,8 @@ function home() {
       h('div', { class: 'stat' }, h('div', { class: 'muted small' }, 'שעות שלא שולמו'), h('div', { class: 'stat-v' }, fmtQty(here.reduce((n, s) => n + s.hours, 0)))),
       h('div', { class: 'stat' }, h('div', { class: 'muted small' }, 'שולם החודש'), h('div', { class: 'stat-v' }, money(all.filter((x) => x.date.startsWith(month)).reduce((n, x) => n + x.amount, 0))))),
     h('div', { class: 'pay-bar' }, add, shiftsState()),
-    [...list].sort((a, b) => at.get(b[0]).late - at.get(a[0]).late).map(row),
-    gone.length ? fold('pay-gone', 'כבר לא עובדים', gone.map(row)) : null,
+    shown.sort((a, b) => at.get(b[0]).late - at.get(a[0]).late).map(row),
+    left.length ? fold('pay-gone', 'כבר לא עובדים', left.map(row)) : null,
   ];
 }
 /** Everyone's payments in one table by the day they were paid, the last first, with each month's total (owner, 2026-12-28). */
@@ -265,7 +267,8 @@ function personForm() {
     ui.payForm = null; staff.at = 0;
     keep();
   };
-  const has = f.id && Object.values(pay().paid).some((x) => x.person === f.id);
+  // Hours or payments on their name are never deleted with them: they only leave the lists.
+  const has = f.id && [...Object.values(pay().paid), ...Object.values(pay().work).filter((w) => !w.off)].some((x) => x.person === f.id);
   const leave = () => {
     const d = own();
     if (has || p.gone) { if (p.gone) delete d.people[f.id].gone; else d.people[f.id].gone = true; }
